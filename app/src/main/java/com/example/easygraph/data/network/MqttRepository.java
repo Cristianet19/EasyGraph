@@ -29,8 +29,19 @@ public class MqttRepository {
     public enum ConnectionState { DISCONNECTED, CONNECTING, CONNECTED, ERROR }
 
     /** Called from a background thread each time a subscribed message arrives. */
-    public interface MessageListener {
+    public interface MessageListener {       //Poner interfaz fuera de la clase
         void onMessage(String topic, byte[] payload);
+    }
+
+    /** NEW: listener + QoS of one subscription, kept to resubscribe after a reconnection. */
+    private static class Subscription {
+        final MessageListener listener;
+        final MqttQos qos;
+
+        Subscription(MessageListener listener, MqttQos qos) {
+            this.listener = listener;
+            this.qos = qos;
+        }
     }
 
     private final String clientId;
@@ -39,12 +50,26 @@ public class MqttRepository {
     private final MutableLiveData<String> lastError = new MutableLiveData<>();
 
     // Active subscriptions, kept to resubscribe after an automatic reconnection
-    private final Map<String, MessageListener> subscriptions = new ConcurrentHashMap<>();
+    private final Map<String, Subscription> subscriptions = new ConcurrentHashMap<>();
 
     private Mqtt3AsyncClient client;
 
-    public MqttRepository(Context context) {
-        this.clientId = getOrCreateClientId(context.getApplicationContext());
+
+    //Se podria hacer asi?
+   public MqttRepository(Context context) {
+        this(context, null);
+    }
+
+    /**
+     * NEW: repository with its own client ID (base + "-" + suffix).
+     * Two repositories must never share a client ID: if both connect to the
+     * same broker, the broker would kick one of them out.
+     */
+    public MqttRepository(Context context, String clientIdSuffix) {
+        String base = getOrCreateClientId(context.getApplicationContext());
+        this.clientId = (clientIdSuffix == null || clientIdSuffix.isEmpty())
+                ? base
+                : base + "-" + clientIdSuffix;
     }
 
     public LiveData<ConnectionState> getConnectionState() { return connectionState; }
@@ -105,23 +130,29 @@ public class MqttRepository {
      * stored and sent as soon as the client connects.
      */
     public void subscribe(String topicFilter, MessageListener listener) {
-        subscriptions.put(topicFilter, listener);
+        subscribe(topicFilter, 1, listener);
+    }
+
+    public void subscribe(String topicFilter, int qos, MessageListener listener) {
+        Subscription subscription = new Subscription(listener,
+                qos == 0 ? MqttQos.AT_MOST_ONCE : MqttQos.AT_LEAST_ONCE);
+        subscriptions.put(topicFilter, subscription);
         if (client != null && client.getState().isConnected()) {
-            doSubscribe(topicFilter, listener);
+            doSubscribe(topicFilter, subscription);
         }
     }
 
     private void resubscribeAll() {
-        for (Map.Entry<String, MessageListener> entry : subscriptions.entrySet()) {
+        for (Map.Entry<String, Subscription> entry : subscriptions.entrySet()) {
             doSubscribe(entry.getKey(), entry.getValue());
         }
     }
 
-    private void doSubscribe(String topicFilter, MessageListener listener) {
+    private void doSubscribe(String topicFilter, Subscription subscription) {
         client.subscribeWith()
                 .topicFilter(topicFilter)
-                .qos(MqttQos.AT_LEAST_ONCE)
-                .callback(publish -> listener.onMessage(
+                .qos(subscription.qos)
+                .callback(publish -> subscription.listener.onMessage(
                         publish.getTopic().toString(),
                         publish.getPayloadAsBytes()))
                 .send()

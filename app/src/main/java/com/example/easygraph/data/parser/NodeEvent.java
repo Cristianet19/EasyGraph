@@ -74,4 +74,10 @@ public abstract class NodeEvent {
         public final TrafficSummary summary;
         public Summary(TrafficSummary summary) { this.summary = summary; }
     }
+
+    /** NEW: power mode of node 2 (retained cmd/modo): true = "ahorro" (deep sleep cycle). */
+    public static final class PowerMode extends NodeEvent {
+        public final boolean energySaving;
+        public PowerMode(boolean energySaving) { this.energySaving = energySaving; }
+    }
 }
