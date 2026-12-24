@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Node" />
+
+        <Spinner
+            android:id="@+id/spNode"
+            android:layout_width="match_parent"
+            android:layout_height="48dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Transport" />
+
+        <Spinner
+            android:id="@+id/spProtocol"
+            android:layout_width="match_parent"
+            android:layout_height="48dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Parser profile" />
+
+        <Spinner
+            android:id="@+id/spParser"
+            android:layout_width="match_parent"
+            android:layout_height="48dp" />
+
+        <EditText
+            android:id="@+id/etSetHost"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Host / IP (MAC for Bluetooth)"
+            android:inputType="text" />
+
+        <EditText
+            android:id="@+id/etSetPort"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Port"
+            android:inputType="number" />
+
+        <EditText
+            android:id="@+id/etSetUser"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="User (optional)"
+            android:inputType="text" />
+
+        <EditText
+            android:id="@+id/etSetPassword"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Password (optional)"
+            android:inputType="textPassword" />
+
+        <EditText
+            android:id="@+id/etSetPrefix"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Topic prefix"
+            android:inputType="text" />
+
+        <Button
+            android:id="@+id/btnTest"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Test connection" />
+
+        <TextView
+            android:id="@+id/tvTestResult"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnSave"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Save" />
+    </LinearLayout>
+</ScrollView>

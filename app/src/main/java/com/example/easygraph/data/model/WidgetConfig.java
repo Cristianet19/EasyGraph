@@ -10,8 +10,7 @@ public class WidgetConfig {
 
     /** Visual style of the card. Continuous numeric variables can switch freely
      *  between TABLE, BAR, LINE and GAUGE. STATUS and CONTROL are specialized. */
-    public enum WidgetType { TABLE, BAR, LINE, GAUGE, STATUS, CONTROL }
-
+    public enum WidgetType { TABLE, BAR, LINE, GAUGE, STATUS, CONTROL, FORECAST, TRAFFIC, ML }
     private final String id;        // unique ID, generated once
     private int nodeId;             // 1 = water node, 2 = MeteoRoad
     private String variable;        // "ph", "tds", "turbidity", "temperature"...

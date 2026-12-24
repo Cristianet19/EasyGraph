@@ -18,8 +18,7 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
-import com.example.easygraph.data.local.AppPreferences;
-import com.example.easygraph.data.local.SecureStore;
+import com.example.easygraph.data.local.LayoutRepository;
 import com.example.easygraph.data.model.ForecastDay;
 import com.example.easygraph.data.model.MlPrediction;
 import com.example.easygraph.data.model.NodeConfig;
@@ -30,6 +29,7 @@ import com.example.easygraph.data.parser.MeteoRoadParser;
 import com.example.easygraph.data.parser.NodeEvent;
 import com.example.easygraph.data.parser.PlainNumberParser;
 import com.example.easygraph.util.PermissionHelper;
+import com.example.easygraph.data.local.ReadingStore;
 
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -104,8 +104,10 @@ public class MainActivity extends AppCompatActivity {
     // NEW: node 2 (its own repository = its own broker, credentials and client ID)
     private MqttRepository mqttRepository2;
     private volatile MeteoRoadParser parser2;
-    private AppPreferences appPreferences;
-    private SecureStore secureStore;
+    private LayoutRepository layoutRepository;
+
+    private EditText etUser;
+    private EditText etPassword;
 
     private EditText etHost;
     private EditText etPort;
@@ -179,8 +181,9 @@ public class MainActivity extends AppCompatActivity {
         });
         permissionHelper.requestMissingPermissions();
 
-        appPreferences = new AppPreferences(this);
-        secureStore = new SecureStore(this);
+        layoutRepository = new LayoutRepository(this);
+        etUser = findViewById(R.id.etUser);
+        etPassword = findViewById(R.id.etPassword);
 
         etHost = findViewById(R.id.etHost);
         etPort = findViewById(R.id.etPort);
@@ -195,6 +198,15 @@ public class MainActivity extends AppCompatActivity {
         etN2Password = findViewById(R.id.etN2Password);
         tvStatusN2 = findViewById(R.id.tvStatusN2);
         Button btnConnectN2 = findViewById(R.id.btnConnectN2);
+
+        // Node 2 command buttons
+        findViewById(R.id.btnOled0).setOnClickListener(v -> sendNode2Command("cmd/display", "0", false));
+        findViewById(R.id.btnOled1).setOnClickListener(v -> sendNode2Command("cmd/display", "1", false));
+        findViewById(R.id.btnOled2).setOnClickListener(v -> sendNode2Command("cmd/display", "2", false));
+        findViewById(R.id.btnOled3).setOnClickListener(v -> sendNode2Command("cmd/display", "3", false));
+        findViewById(R.id.btnModeNormal).setOnClickListener(v -> sendNode2Command("cmd/modo", "normal", true));
+        findViewById(R.id.btnModeSaving).setOnClickListener(v -> sendNode2Command("cmd/modo", "ahorro", true));
+        findViewById(R.id.btnInterval).setOnClickListener(v -> sendInterval());
 
         bindCards();
         loadSavedSettings();
@@ -225,6 +237,13 @@ public class MainActivity extends AppCompatActivity {
         // Node 1 command buttons
         findViewById(R.id.btnSample).setOnClickListener(v -> sendCommand("sample"));
         findViewById(R.id.btnAlertOff).setOnClickListener(v -> sendCommand("alert_off"));
+
+        findViewById(R.id.btnSettings).setOnClickListener(v ->
+                startActivity(new android.content.Intent(this, SettingsActivity.class)));
+
+        findViewById(R.id.btnDashboard).setOnClickListener(v ->
+                startActivity(new android.content.Intent(this,
+                        com.example.easygraph.ui.canvas.DashboardActivity.class)));
     }
 
     // NEW: the age refresher only runs while the screen is visible
@@ -317,14 +336,24 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void loadSavedSettings() {
-        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        etHost.setText(prefs.getString("host", ""));
-        etPort.setText(prefs.getString("port", "1883"));
-        etPrefix.setText(prefs.getString("prefix", "water/node1/"));
+        NodeConfig saved = layoutRepository.loadNodeConfig(1);
+        if (saved == null) {
+            // settings saved by the previous version of the app
+            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+            etHost.setText(prefs.getString("host", ""));
+            etPort.setText(prefs.getString("port", "1883"));
+            etPrefix.setText(prefs.getString("prefix", "water/node1/"));
+            return;
+        }
+        etHost.setText(saved.getHost());
+        etPort.setText(String.valueOf(saved.getPort()));
+        etPrefix.setText(saved.getTopicPrefix());
+        etUser.setText(saved.getUsername());
+        etPassword.setText(saved.getPassword());
     }
 
     private void loadSavedNode2Settings() {
-        NodeConfig saved = appPreferences.loadNodeConfig(2);
+        NodeConfig saved = layoutRepository.loadNodeConfig(2);
         if (saved == null) {
             etN2Port.setText("1883");
             return;
@@ -332,7 +361,7 @@ public class MainActivity extends AppCompatActivity {
         etN2Host.setText(saved.getHost());
         etN2Port.setText(String.valueOf(saved.getPort()));
         etN2User.setText(saved.getUsername());
-        etN2Password.setText(secureStore.getPassword(2)); // never from the JSON
+        etN2Password.setText(saved.getPassword());
     }
 
     // ------------------------------------------------------------------
@@ -362,15 +391,12 @@ public class MainActivity extends AppCompatActivity {
         }
 
         // Remember the settings for the next time the app is opened
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString("host", host)
-                .putString("port", String.valueOf(port))
-                .putString("prefix", prefix)
-                .apply();
-
         NodeConfig config = new NodeConfig(1, "Water quality",
-                NodeConfig.Protocol.WIFI_MQTT, host, port, "", "",
+                NodeConfig.Protocol.WIFI_MQTT, host, port,
+                etUser.getText().toString().trim(),
+                etPassword.getText().toString(),
                 prefix, NodeConfig.ParserProfile.PLAIN_NUMBER);
+        layoutRepository.saveNodeConfig(config);
 
         parser = new PlainNumberParser(config.getId(), prefix);
         commandTopic = prefix + "cmd";
@@ -405,6 +431,7 @@ public class MainActivity extends AppCompatActivity {
     private void showEvent(NodeEvent event) {
         if (event instanceof NodeEvent.Reading) {
             SensorReading r = ((NodeEvent.Reading) event).reading;
+            ReadingStore.get().add(r);
             String text = formatReading(r);
             switch (r.getVariable()) {
                 case "ph":
@@ -424,10 +451,12 @@ public class MainActivity extends AppCompatActivity {
             }
         } else if (event instanceof NodeEvent.WaterState) {
             String state = ((NodeEvent.WaterState) event).state;
+            ReadingStore.get().setWaterState(state);
             cardState.update(state);
             cardState.value.setTextColor(colorForState(state));
         } else if (event instanceof NodeEvent.Heartbeat) {
             NodeEvent.Heartbeat hb = (NodeEvent.Heartbeat) event;
+            ReadingStore.get().setHeartbeat(hb.detail);
             cardHeartbeat.update(hb.detail);
             cardHeartbeat.value.setTextColor(hb.ok ? COLOR_OK : COLOR_BAD);
         }
@@ -489,8 +518,7 @@ public class MainActivity extends AppCompatActivity {
                 MeteoRoadParser.PREFIX, NodeConfig.ParserProfile.METEOROAD_JSON);
 
         // Settings go to JSON (without password), the password to encrypted storage
-        appPreferences.saveNodeConfig(config);
-        secureStore.savePassword(2, password);
+        layoutRepository.saveNodeConfig(config);
 
         parser2 = new MeteoRoadParser(config.getId(), MeteoRoadParser.PREFIX);
 
@@ -508,6 +536,33 @@ public class MainActivity extends AppCompatActivity {
         mqttRepository2.subscribe(MeteoRoadParser.TOPIC_ALERTS, 1, this::onMqttMessage2);
         mqttRepository2.subscribe(MeteoRoadParser.TOPIC_SUMMARY, 1, this::onMqttMessage2);
         mqttRepository2.subscribe(MeteoRoadParser.TOPIC_CMD_MODE, 1, this::onMqttMessage2);
+    }
+
+    private void sendNode2Command(String subTopic, String value, boolean retain) {
+        if (mqttRepository2.getConnectionState().getValue()
+                != MqttRepository.ConnectionState.CONNECTED) {
+            Toast.makeText(this, "Connect node 2 first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String topic = MeteoRoadParser.PREFIX + subTopic;
+        mqttRepository2.publish(topic, value, retain);
+        appendLog("[N2] Sending '" + value + "' to " + topic);
+    }
+
+    private void sendInterval() {
+        EditText etInterval = findViewById(R.id.etInterval);
+        int seconds;
+        try {
+            seconds = Integer.parseInt(etInterval.getText().toString().trim());
+        } catch (NumberFormatException e) {
+            etInterval.setError("Required");
+            return;
+        }
+        if (seconds < 5 || seconds > 300) {
+            etInterval.setError("5 to 300");
+            return;
+        }
+        sendNode2Command("cmd/intervalo", String.valueOf(seconds), true);
     }
 
     /** Runs on a background thread: parse here, update the UI on the main thread. */
@@ -536,6 +591,7 @@ public class MainActivity extends AppCompatActivity {
     private void showNode2Event(NodeEvent event) {
         if (event instanceof NodeEvent.Reading) {
             SensorReading r = ((NodeEvent.Reading) event).reading;
+            ReadingStore.get().add(r);
             String text = formatReading(r);
             switch (r.getVariable()) {
                 case "temperatura":
@@ -552,19 +608,25 @@ public class MainActivity extends AppCompatActivity {
             }
         } else if (event instanceof NodeEvent.Status) {
             node2Online = ((NodeEvent.Status) event).status.isOnline();
+            ReadingStore.get().setNode2Online(node2Online);
             renderN2Status(true);
         } else if (event instanceof NodeEvent.PowerMode) {
             node2EnergySaving = ((NodeEvent.PowerMode) event).energySaving;
+            ReadingStore.get().setNode2EnergySaving(node2EnergySaving);
             renderN2Status(false);
         } else if (event instanceof NodeEvent.Ml) {
             MlPrediction p = ((NodeEvent.Ml) event).prediction;
+            ReadingStore.get().setPrediction(p);
             cardN2Ml.update(p.getLabel() + " ("
                     + Math.round(p.getProbability() * 100) + "%)");
             cardN2Ml.value.setTextColor(colorForMl(p.getLabel()));
         } else if (event instanceof NodeEvent.Forecast) {
-            cardN2Forecast.update(formatForecast(((NodeEvent.Forecast) event).days));
+            List<ForecastDay> days = ((NodeEvent.Forecast) event).days;
+            ReadingStore.get().setForecast(days);
+            cardN2Forecast.update(formatForecast(days));
         } else if (event instanceof NodeEvent.Alert) {
             TrafficAlert a = ((NodeEvent.Alert) event).alert;
+            ReadingStore.get().addAlert(a);
             if (a.getLevel() <= 0) {
                 lastAlertText = "No incidents";
             } else {
@@ -577,6 +639,7 @@ public class MainActivity extends AppCompatActivity {
         } else if (event instanceof NodeEvent.Summary) {
             Map<String, Integer> counts =
                     ((NodeEvent.Summary) event).summary.getCountByType();
+            ReadingStore.get().setTrafficSummary(counts);
             StringBuilder sb = new StringBuilder();
             for (Map.Entry<String, Integer> entry : counts.entrySet()) {
                 if (sb.length() > 0) {
@@ -689,5 +752,12 @@ public class MainActivity extends AppCompatActivity {
         if (mqttRepository2 != null) {
             mqttRepository2.disconnect();
         }
+    }
+
+    @Override
+    protected void onRestart() {
+        super.onRestart();
+        loadSavedSettings();
+        loadSavedNode2Settings();
     }
 }

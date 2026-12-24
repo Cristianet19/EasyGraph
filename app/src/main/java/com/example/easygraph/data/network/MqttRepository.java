@@ -65,14 +65,14 @@ public class MqttRepository {
      * Two repositories must never share a client ID: if both connect to the
      * same broker, the broker would kick one of them out.
      */
-    public MqttRepository(Context context, String clientIdSuffix) {
+   public MqttRepository(Context context, String clientIdSuffix) {
         String base = getOrCreateClientId(context.getApplicationContext());
         this.clientId = (clientIdSuffix == null || clientIdSuffix.isEmpty())
                 ? base
                 : base + "-" + clientIdSuffix;
-    }
+   }
 
-    public LiveData<ConnectionState> getConnectionState() { return connectionState; }
+   public LiveData<ConnectionState> getConnectionState() { return connectionState; }
     public LiveData<String> getLastError() { return lastError; }
 
     /** Connects to the broker described by the given node config. */
@@ -191,7 +191,14 @@ public class MqttRepository {
      * QoS 1, not retained: a retained command would be executed again
      * every time the node reconnects.
      */
+
+    /** QoS 1, not retained (Node 1 commands and OLED page). */
     public void publish(String topic, String message) {
+        publish(topic, message, false);
+    }
+
+    /** QoS 1. A retained command is delivered again when the node reconnects. */
+    public void publish(String topic, String message, boolean retain) {
         if (client == null || !client.getState().isConnected()) {
             lastError.postValue("Not connected: cannot publish " + topic);
             return;
@@ -200,7 +207,7 @@ public class MqttRepository {
                 .topic(topic)
                 .payload(message.getBytes(StandardCharsets.UTF_8))
                 .qos(MqttQos.AT_LEAST_ONCE)
-                .retain(false)
+                .retain(retain)
                 .send()
                 .whenComplete((publish, error) -> {
                     if (error != null) {
@@ -210,5 +217,42 @@ public class MqttRepository {
                         Log.d(TAG, "Published to " + topic + ": " + message);
                     }
                 });
+    }
+    public interface TestCallback {
+        void onResult(String error); // null = success
+    }
+
+    /** One-shot connection attempt, without automatic reconnection. */
+    public static void testConnection(NodeConfig config, TestCallback callback) {
+        try {
+            Mqtt3AsyncClient test = MqttClient.builder()
+                    .useMqttVersion3()
+                    .identifier("easygraph-test-" + UUID.randomUUID())
+                    .serverHost(config.getHost())
+                    .serverPort(config.getPort())
+                    .buildAsync();
+
+            java.util.function.BiConsumer<Object, Throwable> done = (ack, error) -> {
+                if (error == null) {
+                    test.disconnect();
+                }
+                callback.onResult(error == null ? null : String.valueOf(error.getMessage()));
+            };
+
+            String user = config.getUsername();
+            if (user != null && !user.isEmpty()) {
+                test.connectWith()
+                        .simpleAuth()
+                        .username(user)
+                        .password(config.getPassword().getBytes(StandardCharsets.UTF_8))
+                        .applySimpleAuth()
+                        .send()
+                        .whenComplete(done);
+            } else {
+                test.connectWith().send().whenComplete(done);
+            }
+        } catch (IllegalArgumentException e) {
+            callback.onResult(e.getMessage());
+        }
     }
 }
