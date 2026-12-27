@@ -24,10 +24,12 @@ import com.example.easygraph.data.model.MlPrediction;
 import com.example.easygraph.data.model.NodeConfig;
 import com.example.easygraph.data.model.SensorReading;
 import com.example.easygraph.data.model.TrafficAlert;
+import com.example.easygraph.data.network.CommandCenter;
 import com.example.easygraph.data.network.MqttRepository;
 import com.example.easygraph.data.parser.MeteoRoadParser;
 import com.example.easygraph.data.parser.NodeEvent;
 import com.example.easygraph.data.parser.PlainNumberParser;
+import com.example.easygraph.util.AlertNotifier;
 import com.example.easygraph.util.PermissionHelper;
 import com.example.easygraph.data.local.ReadingStore;
 
@@ -38,7 +40,6 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import com.example.easygraph.data.network.CommandCenter;
 
 /**
  * Temporary fixed screen: connection settings, one card per variable
@@ -97,6 +98,7 @@ public class MainActivity extends AppCompatActivity {
 
     // Must be created in onCreate(), before the activity is started
     private PermissionHelper permissionHelper;
+    private AlertNotifier alertNotifier;
 
     private MqttRepository mqttRepository;
     private volatile PlainNumberParser parser;
@@ -183,6 +185,7 @@ public class MainActivity extends AppCompatActivity {
         permissionHelper.requestMissingPermissions();
 
         layoutRepository = new LayoutRepository(this);
+        alertNotifier = new AlertNotifier(this);
         etUser = findViewById(R.id.etUser);
         etPassword = findViewById(R.id.etPassword);
 
@@ -319,8 +322,8 @@ public class MainActivity extends AppCompatActivity {
             card.refreshAge(now, n2Threshold, n2Offline);
         }
 
-         // Step 23: retained data (forecast, ML, status, traffic) is painted at once
-         // when subscribing; here it only shows how old it is.
+        // Step 23: retained data (forecast, ML, status, traffic) is painted at once
+        // when subscribing; here it only shows how old it is.
 
         for (CardView card : node2RetainedCards) {
             card.refreshAge(now, NEVER_STALE, false);
@@ -454,6 +457,7 @@ public class MainActivity extends AppCompatActivity {
         } else if (event instanceof NodeEvent.WaterState) {
             String state = ((NodeEvent.WaterState) event).state;
             ReadingStore.get().setWaterState(state);
+            alertNotifier.onWaterState(state);
             cardState.update(state);
             cardState.value.setTextColor(colorForState(state));
         } else if (event instanceof NodeEvent.Heartbeat) {
@@ -526,6 +530,7 @@ public class MainActivity extends AppCompatActivity {
 
         appendLog("[N2] Connecting to " + host + ":" + port + " ...");
         mqttRepository2.connect(config);
+        CommandCenter.get().setNode2(mqttRepository2);
 
         // Step 16: the six output topics with the QoS of spec section 4.2.
         // QoS 0 for telemetry, QoS 1 for everything else (retained messages arrive
@@ -629,6 +634,7 @@ public class MainActivity extends AppCompatActivity {
         } else if (event instanceof NodeEvent.Alert) {
             TrafficAlert a = ((NodeEvent.Alert) event).alert;
             ReadingStore.get().addAlert(a);
+            alertNotifier.onTrafficAlert(a);
             if (a.getLevel() <= 0) {
                 lastAlertText = "No incidents";
             } else {
@@ -749,6 +755,7 @@ public class MainActivity extends AppCompatActivity {
         super.onDestroy();
         handler.removeCallbacks(ageRefresher); // NEW
         CommandCenter.get().clearNode1();
+        CommandCenter.get().clearNode2();
         if (mqttRepository != null) {
             mqttRepository.disconnect();
         }

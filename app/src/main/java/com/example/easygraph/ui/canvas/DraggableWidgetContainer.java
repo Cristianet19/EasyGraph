@@ -12,11 +12,15 @@ import android.widget.TextView;
 import com.example.easygraph.data.model.WidgetConfig;
 import com.example.easygraph.ui.settings.WidgetStyleBottomSheet;
 
+import java.util.function.Function;
+
 /** Wraps one widget and lets the user drag it around the canvas. */
 public class DraggableWidgetContainer extends FrameLayout {
 
     private final WidgetConfig config;
-    private final View widget;
+    private final Function<WidgetConfig, View> widgetFactory;
+    private View widget;
+    private final Runnable onChanged; // the layout must be saved
     private boolean editing = false; // locked by default
     private final TextView settingsButton;
     private boolean dragging; // the current gesture belongs to the container
@@ -25,10 +29,14 @@ public class DraggableWidgetContainer extends FrameLayout {
     private float offsetX;
     private float offsetY;
 
-    public DraggableWidgetContainer(Context context, View widget, WidgetConfig config) {
+    public DraggableWidgetContainer(Context context, View widget, WidgetConfig config,
+                                    Function<WidgetConfig, View> widgetFactory,
+                                    Runnable onChanged) {
         super(context);
         this.config = config;
         this.widget = widget;
+        this.widgetFactory = widgetFactory;
+        this.onChanged = onChanged;
         addView(widget, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         settingsButton = createSettingsButton();
     }
@@ -47,11 +55,26 @@ public class DraggableWidgetContainer extends FrameLayout {
         button.setBackground(circle);
         button.setElevation(8 * density); // above Material buttons
         button.setVisibility(GONE);
-        button.setOnClickListener(v -> WidgetStyleBottomSheet.show(getContext(), config, widget));
+        button.setOnClickListener(v ->
+                WidgetStyleBottomSheet.show(
+                        getContext(), config, widget, this::changeStyle, onChanged));
 
         int size = Math.round(36 * density);
         addView(button, new LayoutParams(size, size, Gravity.TOP | Gravity.END));
         return button;
+    }
+
+    public View getWidget() {
+        return widget;
+    }
+
+    /** Replaces the card content; the data stays in the ReadingStore. */
+    private void changeStyle(WidgetConfig.WidgetType type) {
+        config.setType(type);
+        removeView(widget);
+        widget = widgetFactory.apply(config);
+        addView(widget, 0, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        onChanged.run();
     }
 
     public void setEditing(boolean editing) {
@@ -97,6 +120,7 @@ public class DraggableWidgetContainer extends FrameLayout {
                 float density = getResources().getDisplayMetrics().density;
                 config.setX(getX() / density);
                 config.setY(getY() / density);
+                onChanged.run();
                 return true;
             default:
                 return true;
