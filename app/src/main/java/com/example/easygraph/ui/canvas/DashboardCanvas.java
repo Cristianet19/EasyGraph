@@ -23,13 +23,25 @@ public class DashboardCanvas extends FrameLayout {
     }
 
     public void addWidget(View view, WidgetConfig config) {
+        DraggableWidgetContainer container =
+                new DraggableWidgetContainer(getContext(), view, config);
         LayoutParams params = new LayoutParams(
                 Math.round(toPx(config.getWidth())),
                 Math.round(toPx(config.getHeight())));
-        view.setTag(config.getId()); // to find its config later (drag, menu)
-        addView(view, params);
-        view.setX(toPx(config.getX()));
-        view.setY(toPx(config.getY()));
+        container.setTag(config.getId()); // to find its config later (menu)
+        addView(container, params);
+        container.setX(toPx(config.getX()));
+        container.setY(toPx(config.getY()));
+    }
+
+    /** Locks or unlocks dragging on every card. */
+    public void setEditing(boolean editing) {
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child instanceof DraggableWidgetContainer) {
+                ((DraggableWidgetContainer) child).setEditing(editing);
+            }
+        }
     }
 
     private float toPx(float dp) {

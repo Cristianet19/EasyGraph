@@ -16,14 +16,15 @@ import java.util.List;
 import java.util.Locale;
 
 /** Radial gauge with a big number for the latest value of one variable. */
-public class GaugeWidget extends View implements DashboardWidget {
+public class GaugeWidget extends View
+        implements DashboardWidget, ColorableWidget {
 
     private static final float START_ANGLE = 150f;
     private static final float SWEEP_ANGLE = 240f;
 
     private final int nodeId;
     private final String variable;
-    private final int color;
+    private int color;
     private final float min;
     private final float max;
 
@@ -67,6 +68,12 @@ public class GaugeWidget extends View implements DashboardWidget {
         }
         setBackgroundColor(Color.WHITE);
         refresh();
+    }
+
+    @Override
+    public void setAccentColor(String hexColor) {
+        color = Color.parseColor(hexColor);
+        invalidate();
     }
 
     @Override

@@ -22,13 +22,14 @@ import java.util.Locale;
  * Bar chart bound to the ReadingStore.
  * One variable: its last readings. Several: the latest value of each one.
  */
-public class BarChartWidget extends BarChart implements DashboardWidget {
+public class BarChartWidget extends BarChart
+        implements DashboardWidget, ColorableWidget {
 
     private static final int MAX_BARS = 15;
 
     private final int nodeId;
     private final String[] variables;
-    private final int color;
+    private int color;
 
     /** variableList: one variable or several separated by commas. */
     public BarChartWidget(Context context, int nodeId, String variableList, String hexColor) {
@@ -46,6 +47,12 @@ public class BarChartWidget extends BarChart implements DashboardWidget {
         xAxis.setPosition(XAxis.XAxisPosition.BOTTOM);
         xAxis.setGranularity(1f);
         xAxis.setDrawGridLines(false);
+        refresh();
+    }
+
+    @Override
+    public void setAccentColor(String hexColor) {
+        color = Color.parseColor(hexColor);
         refresh();
     }
 

@@ -38,6 +38,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import com.example.easygraph.data.network.CommandCenter;
 
 /**
  * Temporary fixed screen: connection settings, one card per variable
@@ -403,6 +404,7 @@ public class MainActivity extends AppCompatActivity {
 
         appendLog("Connecting to " + host + ":" + port + " ...");
         mqttRepository.connect(config);
+        CommandCenter.get().setNode1(mqttRepository, commandTopic);
         mqttRepository.subscribe(prefix + "#", this::onMqttMessage);
     }
 
@@ -746,6 +748,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         handler.removeCallbacks(ageRefresher); // NEW
+        CommandCenter.get().clearNode1();
         if (mqttRepository != null) {
             mqttRepository.disconnect();
         }

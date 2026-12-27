@@ -19,11 +19,12 @@ import java.util.List;
 import java.util.Locale;
 
 /** Line chart with the recent history of one variable. */
-public class LineChartWidget extends LineChart implements DashboardWidget {
+public class LineChartWidget extends LineChart
+        implements DashboardWidget, ColorableWidget {
 
     private final int nodeId;
     private final String variable;
-    private final int color;
+    private int color;
 
     /** If variableList has several variables, only the first one is drawn. */
     public LineChartWidget(Context context, int nodeId, String variableList, String hexColor) {
@@ -41,6 +42,12 @@ public class LineChartWidget extends LineChart implements DashboardWidget {
         xAxis.setPosition(XAxis.XAxisPosition.BOTTOM);
         xAxis.setGranularity(1f);
         xAxis.setLabelCount(4);
+        refresh();
+    }
+
+    @Override
+    public void setAccentColor(String hexColor) {
+        color = Color.parseColor(hexColor);
         refresh();
     }
 

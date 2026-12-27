@@ -5,7 +5,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.FrameLayout;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -23,26 +24,32 @@ import com.example.easygraph.ui.widgets.LineChartWidget;
 import com.example.easygraph.ui.widgets.MlPredictionWidget;
 import com.example.easygraph.ui.widgets.StatusWidget;
 import com.example.easygraph.ui.widgets.TrafficAlertsWidget;
+import com.example.easygraph.ui.widgets.ControlWidget;
+import com.example.easygraph.ui.widgets.Node2ControlWidget;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Dashboard canvas. TABLE, BAR, LINE, GAUGE, STATUS, FORECAST, TRAFFIC and ML are real widgets; other types are placeholders for now. */
+/** Dashboard canvas. TABLE, BAR, LINE, GAUGE, STATUS, FORECAST, TRAFFIC, ML and CONTROL are real widgets; other types are placeholders for now. */
 public class DashboardActivity extends AppCompatActivity {
 
     private final List<DashboardWidget> liveWidgets = new ArrayList<>();
     private final Runnable onNewReading = this::refreshWidgets;
+    private boolean editing = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         DashboardCanvas canvas = new DashboardCanvas(this);
-        // The outer frame takes the system bar insets, so (0, 0) of the canvas is visible
-        FrameLayout root = new FrameLayout(this);
+        // The outer layout takes the system bar insets, so the top bar stays visible
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
         root.setFitsSystemWindows(true);
         ScrollView scroll = new ScrollView(this); // the samples are taller than the screen
         scroll.addView(canvas);
-        root.addView(scroll);
+        root.addView(createTopBar(canvas));
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1)); // the rest of the screen
         setContentView(root);
 
         List<WidgetConfig> widgets = new LayoutRepository(this).loadWidgets();
@@ -62,6 +69,10 @@ public class DashboardActivity extends AppCompatActivity {
                     WidgetConfig.WidgetType.TRAFFIC, 10, 910, 340, 280));
             widgets.add(box(2, "prediccion",
                     WidgetConfig.WidgetType.ML, 10, 1200, 340, 110));
+            widgets.add(box(1, "control",
+                    WidgetConfig.WidgetType.CONTROL, 10, 1320, 340, 110));
+            widgets.add(box(2, "control",
+                    WidgetConfig.WidgetType.CONTROL, 10, 1440, 340, 230));
         }
 
         float bottom = 0;
@@ -72,6 +83,30 @@ public class DashboardActivity extends AppCompatActivity {
         // setY() does not count for measuring: give the canvas its real height
         canvas.setMinimumHeight(
                 Math.round((bottom + 10) * getResources().getDisplayMetrics().density));
+    }
+
+    /** Title on the left, lock button on the right. */
+    private View createTopBar(DashboardCanvas canvas) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        int padding = Math.round(10 * getResources().getDisplayMetrics().density);
+        bar.setPadding(padding, 0, padding, 0);
+
+        TextView title = new TextView(this);
+        title.setText("Dashboard");
+        title.setTextSize(20);
+        bar.addView(title, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+
+        Button lockButton = new Button(this);
+        lockButton.setText("Edit layout");
+        lockButton.setOnClickListener(v -> {
+            editing = !editing;
+            canvas.setEditing(editing);
+            lockButton.setText(editing ? "Lock layout" : "Edit layout");
+        });
+        bar.addView(lockButton);
+        return bar;
     }
 
     @Override
@@ -137,6 +172,14 @@ public class DashboardActivity extends AppCompatActivity {
             MlPredictionWidget ml = new MlPredictionWidget(this);
             liveWidgets.add(ml);
             return ml;
+        }
+        if (config.getType() == WidgetConfig.WidgetType.CONTROL && config.getNodeId() == 1) {
+            return new ControlWidget(this);
+        }
+        if (config.getType() == WidgetConfig.WidgetType.CONTROL && config.getNodeId() == 2) {
+            Node2ControlWidget control = new Node2ControlWidget(this);
+            liveWidgets.add(control);
+            return control;
         }
         return placeholder(config);
     }
