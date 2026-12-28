@@ -6,8 +6,6 @@ import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothSocket;
 import android.content.Context;
 import android.os.Bundle;
-import android.view.View;
-import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -17,7 +15,7 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.example.easygraph.data.local.LayoutRepository;
+import com.example.easygraph.data.local.DeviceRepository;
 import com.example.easygraph.data.model.NodeConfig;
 import com.example.easygraph.data.network.MqttRepository;
 
@@ -25,12 +23,17 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.UUID;
 
-/** Connection settings of each node: broker, credentials, prefix, parser and transport. */
+/** "Add device" screen: name, transport, message format, broker and credentials. */
 public class SettingsActivity extends AppCompatActivity {
 
-    private LayoutRepository repository;
-    private Spinner spNode, spProtocol, spParser;
-    private EditText etHost, etPort, etUser, etPassword, etPrefix;
+    public static final String EXTRA_DEVICE_ID = "device_id"; // present when editing
+    private static final int NEW_DEVICE = -1;
+
+    private int editingId = NEW_DEVICE;
+
+    private DeviceRepository repository;
+    private Spinner spProtocol, spParser;
+    private EditText etName, etHost, etPort, etUser, etPassword, etPrefix;
     private TextView tvResult;
     private CheckBox cbAnonymous;
 
@@ -38,9 +41,9 @@ public class SettingsActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_settings);
-        repository = new LayoutRepository(this);
+        repository = new DeviceRepository(this);
 
-        spNode = findViewById(R.id.spNode);
+        etName = findViewById(R.id.etSetName);
         spProtocol = findViewById(R.id.spProtocol);
         spParser = findViewById(R.id.spParser);
         etHost = findViewById(R.id.etSetHost);
@@ -55,22 +58,16 @@ public class SettingsActivity extends AppCompatActivity {
 
         // same order as the enums NodeConfig.Protocol and NodeConfig.ParserProfile
         fill(spProtocol, "WiFi MQTT", "Sockets TCP", "Bluetooth");
-        fill(spParser, "Plain number", "MeteoRoad JSON");
-        fill(spNode, "Node 1 (water)", "Node 2 (MeteoRoad)");
-
-        spNode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                load(position + 1);
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
+        fill(spParser, "Plain number", "JSON");
+        etPort.setText("1883"); // default MQTT port
 
         findViewById(R.id.btnTest).setOnClickListener(v -> testConnection());
         findViewById(R.id.btnSave).setOnClickListener(v -> save());
+
+        NodeConfig device = repository.find(getIntent().getIntExtra(EXTRA_DEVICE_ID, NEW_DEVICE));
+        if (device != null) {
+            fillForm(device);
+        }
     }
 
     private void fill(Spinner spinner, String... items) {
@@ -80,28 +77,19 @@ public class SettingsActivity extends AppCompatActivity {
         spinner.setAdapter(adapter);
     }
 
-    private void load(int nodeId) {
-        NodeConfig c = repository.loadNodeConfig(nodeId);
-        boolean saved = c != null;
-        if (c == null) {
-            c = nodeId == 1 ? NodeConfig.defaultWaterNode()
-                    : new NodeConfig(2, "MeteoRoad", NodeConfig.Protocol.WIFI_MQTT,
-                    "", 1883, "", "", "meteoroad/", NodeConfig.ParserProfile.METEOROAD_JSON);
-        }
-        spProtocol.setSelection(c.getProtocol().ordinal());
-        spParser.setSelection(c.getParserProfile().ordinal());
-        etHost.setText(c.getHost());
-        etPort.setText(String.valueOf(c.getPort()));
-        etUser.setText(c.getUsername());
-        etPassword.setText(c.getPassword());
-        // a saved device without user connects anonymously
-        cbAnonymous.setChecked(saved
-                && (c.getUsername() == null || c.getUsername().isEmpty()));
-        etUser.setError(null);
-        etPassword.setError(null);
-        etPrefix.setText(c.getTopicPrefix());
-        etPrefix.setEnabled(nodeId == 1); // MeteoRoad topics are fixed
-        tvResult.setText("");
+    /** Shows the data of an existing device so it can be changed. */
+    private void fillForm(NodeConfig device) {
+        editingId = device.getId();
+        ((TextView) findViewById(R.id.tvTitle)).setText(R.string.edit_device);
+        etName.setText(device.getName());
+        spProtocol.setSelection(device.getProtocol().ordinal());
+        spParser.setSelection(device.getParserProfile().ordinal());
+        etHost.setText(device.getHost());
+        etPort.setText(String.valueOf(device.getPort()));
+        etPrefix.setText(device.getTopicPrefix());
+        etUser.setText(device.getUsername());
+        etPassword.setText(device.getPassword());
+        cbAnonymous.setChecked(device.getUsername() == null || device.getUsername().isEmpty());
     }
 
     /** Greys out user and password when the broker allows anonymous access. */
@@ -115,12 +103,20 @@ public class SettingsActivity extends AppCompatActivity {
 
     /** Builds a config from the fields, or returns null if something is wrong. */
     private NodeConfig readForm() {
-        int nodeId = spNode.getSelectedItemPosition() + 1;
+        String name = etName.getText().toString().trim();
         NodeConfig.Protocol protocol =
                 NodeConfig.Protocol.values()[spProtocol.getSelectedItemPosition()];
         String host = etHost.getText().toString().trim();
         String prefix = etPrefix.getText().toString().trim();
 
+        if (name.isEmpty()) {
+            etName.setError("Required");
+            return null;
+        }
+        if (editingId != NEW_DEVICE && repository.isNameTaken(name, editingId)) {
+            etName.setError(getString(R.string.name_used));
+            return null;
+        }
         if (host.isEmpty()) {
             etHost.setError("Required");
             return null;
@@ -135,7 +131,8 @@ public class SettingsActivity extends AppCompatActivity {
             etPort.setError("Invalid port");
             return null;
         }
-        if (!prefix.endsWith("/")) {
+        // empty prefix = all topics
+        if (!prefix.isEmpty() && !prefix.endsWith("/")) {
             prefix = prefix + "/";
         }
 
@@ -154,7 +151,8 @@ public class SettingsActivity extends AppCompatActivity {
             }
         }
 
-        return new NodeConfig(nodeId, nodeId == 1 ? "Water quality" : "MeteoRoad",
+        int id = editingId != NEW_DEVICE ? editingId : repository.idFor(name);
+        return new NodeConfig(id, name,
                 protocol, host, port, user, password,
                 prefix,
                 NodeConfig.ParserProfile.values()[spParser.getSelectedItemPosition()]);
@@ -163,8 +161,11 @@ public class SettingsActivity extends AppCompatActivity {
     private void save() {
         NodeConfig config = readForm();
         if (config != null) {
-            repository.saveNodeConfig(config);
+            repository.save(config);
             Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
+            if (editingId != NEW_DEVICE) {
+                finish();
+            }
         }
     }
 

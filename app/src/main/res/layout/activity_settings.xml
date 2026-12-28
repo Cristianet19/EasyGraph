@@ -25,6 +25,7 @@
             android:src="@drawable/ic_back" />
 
         <TextView
+            android:id="@+id/tvTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
@@ -44,15 +45,12 @@
             android:orientation="vertical"
             android:padding="16dp">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/node" />
-
-            <Spinner
-                android:id="@+id/spNode"
+            <EditText
+                android:id="@+id/etSetName"
                 android:layout_width="match_parent"
-                android:layout_height="48dp" />
+                android:layout_height="wrap_content"
+                android:hint="@string/device_name"
+                android:inputType="textCapSentences" />
 
             <TextView
                 android:layout_width="wrap_content"
