@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -31,6 +32,7 @@ public class SettingsActivity extends AppCompatActivity {
     private Spinner spNode, spProtocol, spParser;
     private EditText etHost, etPort, etUser, etPassword, etPrefix;
     private TextView tvResult;
+    private CheckBox cbAnonymous;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -47,6 +49,9 @@ public class SettingsActivity extends AppCompatActivity {
         etPassword = findViewById(R.id.etSetPassword);
         etPrefix = findViewById(R.id.etSetPrefix);
         tvResult = findViewById(R.id.tvTestResult);
+        cbAnonymous = findViewById(R.id.cbAnonymous);
+        cbAnonymous.setOnCheckedChangeListener((view, checked) -> setCredentialsEnabled(!checked));
+        findViewById(R.id.btnBack).setOnClickListener(v -> finish());
 
         // same order as the enums NodeConfig.Protocol and NodeConfig.ParserProfile
         fill(spProtocol, "WiFi MQTT", "Sockets TCP", "Bluetooth");
@@ -77,6 +82,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void load(int nodeId) {
         NodeConfig c = repository.loadNodeConfig(nodeId);
+        boolean saved = c != null;
         if (c == null) {
             c = nodeId == 1 ? NodeConfig.defaultWaterNode()
                     : new NodeConfig(2, "MeteoRoad", NodeConfig.Protocol.WIFI_MQTT,
@@ -88,9 +94,23 @@ public class SettingsActivity extends AppCompatActivity {
         etPort.setText(String.valueOf(c.getPort()));
         etUser.setText(c.getUsername());
         etPassword.setText(c.getPassword());
+        // a saved device without user connects anonymously
+        cbAnonymous.setChecked(saved
+                && (c.getUsername() == null || c.getUsername().isEmpty()));
+        etUser.setError(null);
+        etPassword.setError(null);
         etPrefix.setText(c.getTopicPrefix());
         etPrefix.setEnabled(nodeId == 1); // MeteoRoad topics are fixed
         tvResult.setText("");
+    }
+
+    /** Greys out user and password when the broker allows anonymous access. */
+    private void setCredentialsEnabled(boolean enabled) {
+        for (EditText field : new EditText[]{etUser, etPassword}) {
+            field.setEnabled(enabled);
+            field.setAlpha(enabled ? 1f : 0.4f);
+            field.setError(null);
+        }
     }
 
     /** Builds a config from the fields, or returns null if something is wrong. */
@@ -119,10 +139,23 @@ public class SettingsActivity extends AppCompatActivity {
             prefix = prefix + "/";
         }
 
+        // credentials only apply to MQTT, and only without allow_anonymous
+        boolean anonymous = cbAnonymous.isChecked();
+        String user = anonymous ? "" : etUser.getText().toString().trim();
+        String password = anonymous ? "" : etPassword.getText().toString();
+        if (!anonymous && protocol == NodeConfig.Protocol.WIFI_MQTT) {
+            if (user.isEmpty()) {
+                etUser.setError("Required");
+                return null;
+            }
+            if (password.isEmpty()) {
+                etPassword.setError("Required");
+                return null;
+            }
+        }
+
         return new NodeConfig(nodeId, nodeId == 1 ? "Water quality" : "MeteoRoad",
-                protocol, host, port,
-                etUser.getText().toString().trim(),
-                etPassword.getText().toString(),
+                protocol, host, port, user, password,
                 prefix,
                 NodeConfig.ParserProfile.values()[spParser.getSelectedItemPosition()]);
     }

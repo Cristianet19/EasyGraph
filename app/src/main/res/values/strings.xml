@@ -1,3 +1,21 @@
 <resources>
     <string name="app_name">EasyGraph</string>
+    <string name="home">Home</string>
+    <string name="new_tab">New tab</string>
+    <string name="welcome_title">Welcome to EasyGraph</string>
+    <string name="new_dashboard">New dashboard</string>
+    <string name="add_device">Add device</string>
+    <string name="coming_soon">Coming in the next step</string>
+    <string name="back">Back</string>
+    <string name="node">Node</string>
+    <string name="transport">Transport</string>
+    <string name="parser_profile">Parser profile</string>
+    <string name="host_hint">Host / IP (MAC for Bluetooth)</string>
+    <string name="port">Port</string>
+    <string name="allow_anonymous">allow_anonymous</string>
+    <string name="user">User</string>
+    <string name="password">Password</string>
+    <string name="topic_prefix">Topic prefix</string>
+    <string name="test_connection">Test connection</string>
+    <string name="save">Save</string>
 </resources>
