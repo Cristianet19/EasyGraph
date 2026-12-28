@@ -2,6 +2,7 @@ package com.example.easygraph;
 
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -15,6 +16,7 @@ import android.widget.TextView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 
@@ -32,6 +34,13 @@ public class HomeActivity extends AppCompatActivity {
 
     private static final String STATE_SELECTED = "selected";
     private static final int NONE = -1; // no tab selected: welcome view
+    private static final int DARK = 0xFF202124;
+    private static final int GREY = 0xFF5F6368;
+    // the first one (0) means "no color"
+    private static final int[] DASHBOARD_COLORS = {
+            0, 0xFF202124, 0xFF78866B, 0xFF188038, 0xFF1A73E8,
+            0xFFD93025, 0xFFE8710A, 0xFFF9AB00, 0xFF8E24AA
+    };
 
     private DashboardRepository repository;
     private DeviceRepository deviceRepository;
@@ -139,7 +148,7 @@ public class HomeActivity extends AppCompatActivity {
         LinearLayout dashboardList = findViewById(R.id.listDashboards);
         dashboardList.removeAllViews();
         for (String name : dashboards) {
-            addRow(dashboardList, name,
+            addRow(dashboardList, name, repository.loadColor(name),
                     () -> {
                         open(name);
                         drawer.closeDrawer(GravityCompat.END);
@@ -156,7 +165,7 @@ public class HomeActivity extends AppCompatActivity {
         for (NodeConfig device : deviceRepository.loadAll()) {
             Runnable edit = () -> startActivity(new Intent(this, SettingsActivity.class)
                     .putExtra(SettingsActivity.EXTRA_DEVICE_ID, device.getId()));
-            addRow(deviceList, device.getName(), edit, edit,
+            addRow(deviceList, device.getName(), 0, edit, edit,
                     () -> confirmDelete(device.getName(), () -> {
                         deleteDevice(device.getId());
                     }));
@@ -167,7 +176,7 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     /** Name + gear (edit) + x (delete). */
-    private void addRow(LinearLayout list, String label,
+    private void addRow(LinearLayout list, String label, int color,
                         Runnable onClick, Runnable onEdit, Runnable onDelete) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -175,18 +184,30 @@ public class HomeActivity extends AppCompatActivity {
         TextView name = new TextView(this);
         name.setText(label);
         name.setTextSize(16);
-        name.setTextColor(Color.parseColor("#202124"));
+        name.setTextColor(color == 0 ? DARK : textOn(color));
         name.setSingleLine(true);
         name.setPadding(0, dp(12), 0, dp(12));
         name.setOnClickListener(v -> onClick.run());
         row.addView(name, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
 
-        row.addView(iconButton("\u2699", R.string.edit, onEdit),
-                new LinearLayout.LayoutParams(dp(44), dp(44)));
-        row.addView(iconButton("\u00D7", R.string.delete, onDelete),
-                new LinearLayout.LayoutParams(dp(44), dp(44)));
-        list.addView(row);
+        TextView gear = iconButton("\u2699", R.string.edit, onEdit);
+        TextView delete = iconButton("\u00D7", R.string.delete, onDelete);
+        row.addView(gear, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        row.addView(delete, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        if (color != 0) {
+            GradientDrawable background = new GradientDrawable();
+            background.setColor(color);
+            background.setCornerRadius(dp(12));
+            row.setBackground(background);
+            row.setPadding(dp(12), 0, 0, 0);
+            params.bottomMargin = dp(6);
+            gear.setTextColor(textOn(color));
+            delete.setTextColor(textOn(color));
+        }
+        list.addView(row, params);
     }
 
     private TextView iconButton(String symbol, int description, Runnable action) {
@@ -268,15 +289,13 @@ public class HomeActivity extends AppCompatActivity {
             name.setText(current);
         }
 
+        int[] color = {current == null ? 0 : repository.loadColor(current)};
+        addColorCircles(content.findViewById(R.id.rowColors), color);
         content.findViewById(R.id.btnDialogBack).setOnClickListener(v -> dialog.dismiss());
         content.findViewById(R.id.btnCreate).setOnClickListener(v -> {
             String text = name.getText().toString().trim();
             if (text.isEmpty()) {
                 name.setError("Required");
-                return;
-            }
-            if (text.equals(current)) {
-                dialog.dismiss();
                 return;
             }
             // changing only the capitals of its own name is allowed
@@ -287,9 +306,15 @@ public class HomeActivity extends AppCompatActivity {
             if (current == null) {
                 dashboards.add(text);
                 repository.saveCreated(dashboards);
+                repository.saveColor(text, color[0]);
                 open(text);
             } else {
-                renameDashboard(current, text);
+                if (!text.equals(current)) {
+                    renameDashboard(current, text);
+                }
+                repository.saveColor(text, color[0]);
+                drawTabs();
+                drawSidePanel();
             }
             dialog.dismiss();
         });
@@ -299,6 +324,37 @@ public class HomeActivity extends AppCompatActivity {
         dialog.getWindow().setSoftInputMode(
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         name.requestFocus();
+    }
+
+    /** Row of color circles; the chosen one gets a thick border. */
+    private void addColorCircles(LinearLayout row, int[] chosen) {
+        for (int option : DASHBOARD_COLORS) {
+            View circle = new View(this);
+            circle.setOnClickListener(v -> {
+                chosen[0] = option;
+                for (int i = 0; i < row.getChildCount(); i++) {
+                    row.getChildAt(i).setBackground(
+                            circle(DASHBOARD_COLORS[i], DASHBOARD_COLORS[i] == option));
+                }
+            });
+            circle.setBackground(circle(option, option == chosen[0]));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(36), dp(36));
+            params.setMarginEnd(dp(8));
+            row.addView(circle, params);
+        }
+    }
+
+    private GradientDrawable circle(int color, boolean selected) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setShape(GradientDrawable.OVAL);
+        shape.setColor(color == 0 ? Color.WHITE : color);
+        shape.setStroke(dp(selected ? 4 : 1), selected ? 0xFF8AB4F8 : 0xFFDADCE0);
+        return shape;
+    }
+
+    /** Dark or white text, whichever can be read on that color. */
+    private int textOn(int background) {
+        return ColorUtils.calculateLuminance(background) > 0.3 ? DARK : Color.WHITE;
     }
 
     private boolean isNameUsed(String name) {
@@ -373,9 +429,13 @@ public class HomeActivity extends AppCompatActivity {
             LinearLayout tab = new LinearLayout(this);
             tab.setGravity(Gravity.CENTER_VERTICAL);
             tab.setPadding(dp(14), 0, dp(4), 0);
-            if (i == selectedTab) {
+            int color = repository.loadColor(tabs.get(i));
+            // a colored tab that is not selected is shown paler
+            int fill = color == 0 ? Color.WHITE
+                    : i == selectedTab ? color : ColorUtils.blendARGB(color, Color.WHITE, 0.5f);
+            if (i == selectedTab || color != 0) {
                 GradientDrawable shape = new GradientDrawable();
-                shape.setColor(Color.WHITE);
+                shape.setColor(fill);
                 float r = dp(12); // rounded top corners, like a browser tab
                 shape.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
                 tab.setBackground(shape);
@@ -384,7 +444,10 @@ public class HomeActivity extends AppCompatActivity {
 
             TextView name = new TextView(this);
             name.setText(tabs.get(i));
-            name.setTextColor(Color.parseColor("#202124"));
+            name.setTextColor(color == 0 ? DARK : textOn(fill));
+            if (i == selectedTab) {
+                name.setTypeface(null, Typeface.BOLD);
+            }
             name.setSingleLine(true);
             name.setMinWidth(dp(64));
             tab.addView(name);
@@ -392,7 +455,7 @@ public class HomeActivity extends AppCompatActivity {
             TextView close = new TextView(this);
             close.setText("\u00D7"); // x
             close.setTextSize(20);
-            close.setTextColor(Color.parseColor("#5F6368"));
+            close.setTextColor(color == 0 ? GREY : textOn(fill));
             close.setGravity(Gravity.CENTER);
             close.setContentDescription(getString(R.string.close_tab));
             close.setOnClickListener(v -> close(index));
@@ -402,6 +465,7 @@ public class HomeActivity extends AppCompatActivity {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.MATCH_PARENT);
             params.topMargin = dp(8);
+            params.setMarginEnd(dp(2)); // two colored tabs must not look like one
             tabStrip.addView(tab, params);
         }
 

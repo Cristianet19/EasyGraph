@@ -4,14 +4,17 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.widget.TextViewCompat;
 
 import com.example.easygraph.R;
 import com.example.easygraph.data.local.DashboardRepository;
@@ -48,7 +51,7 @@ public class TopicDashboard {
     private final DashboardRepository dashboards;
     private final DeviceRepository devices;
     private final TopicMonitor monitor;
-    private final LinearLayout cards;
+    private final FrameLayout cards;
     private final TextView emptyText;
     private final TextView modeButton;
     private final View addButton;
@@ -106,8 +109,9 @@ public class TopicDashboard {
             return;
         }
         List<TopicRef> topics = dashboards.loadTopics(name);
+        placeNewWidgets(topics);
         for (int i = 0; i < topics.size(); i++) {
-            addCard(topics.get(i), i);
+            addCard(topics, i);
         }
         emptyText.setText(editing ? R.string.empty_dashboard_edit : R.string.empty_dashboard);
         emptyText.setVisibility(topics.isEmpty() ? View.VISIBLE : View.GONE);
@@ -124,7 +128,35 @@ public class TopicDashboard {
         addButton.setVisibility(editing ? View.VISIBLE : View.GONE);
     }
 
-    private void addCard(TopicRef ref, int index) {
+    /** Widgets without position (new or saved before) go below the others. */
+    private void placeNewWidgets(List<TopicRef> topics) {
+        float bottom = 0;
+        for (TopicRef ref : topics) {
+            if (ref.isPlaced()) {
+                bottom = Math.max(bottom, ref.getY() + ref.getHeight() + 12);
+            }
+        }
+        // screen width minus the side paddings of the canvas
+        float width = activity.getResources().getConfiguration().screenWidthDp - 32;
+        boolean changed = false;
+        for (TopicRef ref : topics) {
+            if (ref.isPlaced()) {
+                continue;
+            }
+            float height = ref.getKind() == TopicRef.Kind.CHART ? 270
+                    : ref.getKind() == TopicRef.Kind.BUTTON ? 150 : 140;
+            ref.setBounds(0, bottom, width, height);
+            bottom += height + 12;
+            changed = true;
+        }
+        if (changed) {
+            dashboards.saveTopics(name, topics);
+        }
+    }
+
+    private void addCard(List<TopicRef> topics, int index) {
+        TopicRef ref = topics.get(index);
+        String dashboard = name;
         boolean isLabel = ref.getKind() == TopicRef.Kind.LABEL;
         int background = isLabel ? ref.getBackgroundColor() : Color.WHITE;
         int titleColor = isLabel ? ref.getTextColor() : TEXT;
@@ -133,6 +165,8 @@ public class TopicDashboard {
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(4), dp(4), dp(16));
+        WidgetFrame frame = new WidgetFrame(activity, card, ref, editing,
+                () -> dashboards.saveTopics(dashboard, topics));
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(background);
         shape.setCornerRadius(dp(12));
@@ -142,14 +176,24 @@ public class TopicDashboard {
         LinearLayout header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setMinimumHeight(dp(44)); // same card height in both modes
-        header.addView(text(ref.getTopic(), 16, titleColor), new LinearLayout.LayoutParams(
+        TextView title = text(ref.getTopic(), 16, titleColor);
+        title.setSingleLine(true); // a narrow card must not lose its content to the title
+        title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        header.addView(title, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         if (editing) {
+            TextView settings = text("\u2699", 20, detailColor);
+            settings.setGravity(Gravity.CENTER);
+            settings.setContentDescription(activity.getString(R.string.edit));
+            settings.setOnClickListener(v -> editWidget(index));
+            header.addView(settings, new LinearLayout.LayoutParams(dp(36), dp(44)));
+            frame.keepTappable(settings);
             TextView remove = text("\u00D7", 22, detailColor);
             remove.setGravity(Gravity.CENTER);
             remove.setContentDescription(activity.getString(R.string.delete));
             remove.setOnClickListener(v -> removeWidget(index));
-            header.addView(remove, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            header.addView(remove, new LinearLayout.LayoutParams(dp(36), dp(44)));
+            frame.keepTappable(remove);
         }
         card.addView(header);
         card.addView(text(deviceName(ref.getDeviceId()), 13, detailColor));
@@ -157,7 +201,9 @@ public class TopicDashboard {
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(0, dp(8), dp(12), 0);
-        card.addView(content);
+        // the content takes all the height left, so it grows with the card
+        card.addView(content, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         switch (ref.getKind()) {
             case BUTTON:
                 addButtonContent(content, ref);
@@ -170,21 +216,26 @@ public class TopicDashboard {
                 break;
         }
 
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = dp(12);
-        cards.addView(card, params);
+        // never wider than this screen (the saved size is not changed)
+        int available = dp(activity.getResources().getConfiguration().screenWidthDp - 32);
+        int width = Math.min(dp(Math.round(ref.getWidth())), available);
+        FrameLayout.LayoutParams params =
+                new FrameLayout.LayoutParams(width, dp(Math.round(ref.getHeight())));
+        params.leftMargin = Math.max(0, Math.min(dp(Math.round(ref.getX())), available - width));
+        params.topMargin = dp(Math.round(ref.getY()));
+        cards.addView(frame, params);
     }
 
     private void addLabelContent(LinearLayout content, TopicRef ref) {
         TextView value = text("", 28, ref.getTextColor());
-        value.setMaxLines(3);
-        content.addView(value);
+        // the text grows and shrinks with the card
+        TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                value, 10, 72, 1, TypedValue.COMPLEX_UNIT_SP);
+        content.addView(value, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
         cardUpdates.add(() -> {
             String last = monitor.valueOf(ref.getDeviceId(), ref.getTopic());
             value.setText(last == null ? activity.getString(R.string.waiting_data) : last);
-            value.setTextSize(last == null ? 14 : 28);
         });
     }
 
@@ -209,12 +260,12 @@ public class TopicDashboard {
             Toast.makeText(activity, result, Toast.LENGTH_SHORT).show();
         });
         content.addView(button, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(56)));
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
     }
 
     private void addChartContent(LinearLayout content, TopicRef ref) {
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(180));
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT);
 
         if (ref.getChartType() == TopicRef.ChartType.GAUGE) {
             GaugeView gauge = new GaugeView(activity, ref.getMin(), ref.getMax());
@@ -279,6 +330,18 @@ public class TopicDashboard {
         data.setDrawValues(false);
         chart.setData(new LineData(data));
         chart.invalidate();
+    }
+
+    /** Same window as when it was created. Position and size are kept. */
+    private void editWidget(int index) {
+        String dashboard = name;
+        // a fresh copy: cancelling leaves the widget on screen untouched
+        List<TopicRef> topics = dashboards.loadTopics(dashboard);
+        TopicRef current = topics.get(index);
+        new WidgetDialogs(activity, current.getDeviceId(), current.getTopic(), ref -> {
+            dashboards.saveTopics(dashboard, topics);
+            show(name);
+        }).edit(current);
     }
 
     private void removeWidget(int index) {

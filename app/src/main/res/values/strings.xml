@@ -36,7 +36,7 @@
     <string name="delete">Delete</string>
     <string name="cancel">Cancel</string>
     <string name="delete_question">Delete \"%1$s\"?</string>
-    <string name="rename_dashboard">Rename dashboard</string>
+    <string name="rename_dashboard">Edit dashboard</string>
     <string name="edit_device">Edit device</string>
     <string name="add_topic">Add topic</string>
     <string name="done">Done</string>

@@ -23,6 +23,7 @@ public class DashboardRepository {
     private static final String KEY_CREATED = "created";
     private static final String KEY_OPEN = "open";
     private static final String KEY_TOPICS = "topics_"; // + dashboard name
+    private static final String KEY_COLOR = "color_";   // + dashboard name
 
     private final SharedPreferences prefs;
     private final Gson gson = new Gson();
@@ -70,14 +71,25 @@ public class DashboardRepository {
         prefs.edit().putString(KEY_TOPICS + dashboard, gson.toJson(topics)).apply();
     }
 
+    /** Color of its tab and of its row in the side panel. 0 = no color. */
+    public int loadColor(String dashboard) {
+        return prefs.getInt(KEY_COLOR + dashboard, 0);
+    }
+
+    public void saveColor(String dashboard, int color) {
+        prefs.edit().putInt(KEY_COLOR + dashboard, color).apply();
+    }
+
     public void renameTopics(String oldName, String newName) {
+        int color = loadColor(oldName);
         List<TopicRef> topics = loadTopics(oldName);
         deleteTopics(oldName);
         saveTopics(newName, topics);
+        saveColor(newName, color);
     }
 
     public void deleteTopics(String dashboard) {
-        prefs.edit().remove(KEY_TOPICS + dashboard).apply();
+        prefs.edit().remove(KEY_TOPICS + dashboard).remove(KEY_COLOR + dashboard).apply();
     }
 
     private ArrayList<String> load(String key) {

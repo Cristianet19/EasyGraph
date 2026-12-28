@@ -36,7 +36,8 @@ class WidgetDialogs {
     private final Activity activity;
     private final int deviceId;
     private final String topic;
-    private final Consumer<TopicRef> onAdd;
+    private final Consumer<TopicRef> onAdd; // receives the new or edited widget
+    private TopicRef editing;               // null while creating a widget
 
     WidgetDialogs(Activity activity, int deviceId, String topic, Consumer<TopicRef> onAdd) {
         this.activity = activity;
@@ -93,9 +94,15 @@ class WidgetDialogs {
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
     }
 
+    /** Opens the options of an existing widget, filled with its current values. */
+    void edit(TopicRef ref) {
+        editing = ref;
+        configure(ref.getKind());
+    }
+
     /** Second window: the options of the chosen kind. */
     private void configure(TopicRef.Kind kind) {
-        TopicRef ref = new TopicRef(deviceId, topic, kind);
+        TopicRef ref = editing != null ? editing : new TopicRef(deviceId, topic, kind);
         LinearLayout form = new LinearLayout(activity);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(24), dp(8), dp(24), 0);
@@ -114,9 +121,10 @@ class WidgetDialogs {
                     new String[]{"Line", "Bars", "Gauge"});
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             chartType.setAdapter(adapter);
+            chartType.setSelection(ref.getChartType().ordinal());
             form.addView(chartType);
-            fields.add(field(form, R.string.range_min, "0", true));
-            fields.add(field(form, R.string.range_max, "100", true));
+            fields.add(field(form, R.string.range_min, plain(ref.getMin()), true));
+            fields.add(field(form, R.string.range_max, plain(ref.getMax()), true));
         } else {
             title = kind == TopicRef.Kind.BUTTON ? R.string.kind_button : R.string.kind_label;
             TextView preview = sample(kind == TopicRef.Kind.BUTTON ? "ON" : "23.5",
@@ -126,18 +134,20 @@ class WidgetDialogs {
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(56)));
 
             if (kind == TopicRef.Kind.BUTTON) {
-                EditText buttonText = field(form, R.string.button_text,
-                        topic.substring(topic.lastIndexOf('/') + 1), false);
+                EditText buttonText = field(form, R.string.button_text, editing != null
+                        ? ref.getButtonText()
+                        : topic.substring(topic.lastIndexOf('/') + 1), false);
                 fields.add(buttonText);
-                fields.add(field(form, R.string.button_message, "1", false));
+                fields.add(field(form, R.string.button_message,
+                        editing != null ? ref.getMessage() : "1", false));
                 fields.add(field(form, R.string.button_topic, topic, false));
             }
 
-            addColors(form, R.string.background_color, color -> {
+            addColors(form, R.string.background_color, ref.getBackgroundColor(), color -> {
                 ref.setBackgroundColor(color);
                 preview.setBackground(rounded(color, 12));
             });
-            addColors(form, R.string.text_color, color -> {
+            addColors(form, R.string.text_color, ref.getTextColor(), color -> {
                 ref.setTextColor(color);
                 preview.setTextColor(color);
             });
@@ -146,8 +156,14 @@ class WidgetDialogs {
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle(title)
                 .setView(scroll)
-                .setNegativeButton(R.string.back, (d, which) -> chooseKind())
-                .setPositiveButton(R.string.add, null) // set below, so it can stay open
+                .setNegativeButton(editing == null ? R.string.back : R.string.cancel,
+                        (d, which) -> {
+                            if (editing == null) {
+                                chooseKind();
+                            }
+                        })
+                // set below, so it can stay open
+                .setPositiveButton(editing == null ? R.string.add : R.string.save, null)
                 .create();
         show(dialog);
 
@@ -199,6 +215,12 @@ class WidgetDialogs {
         return field;
     }
 
+    /** 100.0 is shown as 100. */
+    private static String plain(double number) {
+        String text = String.valueOf(number);
+        return text.endsWith(".0") ? text.substring(0, text.length() - 2) : text;
+    }
+
     private Double number(EditText field) {
         try {
             return Double.parseDouble(field.getText().toString().trim().replace(',', '.'));
@@ -209,7 +231,8 @@ class WidgetDialogs {
     }
 
     /** Row of color circles; the chosen one gets a thick border. */
-    private void addColors(LinearLayout form, int caption, IntConsumer onChosen) {
+    private void addColors(LinearLayout form, int caption, int current,
+                           IntConsumer onChosen) {
         TextView title = text(activity.getString(caption));
         title.setPadding(0, dp(12), 0, dp(4));
         form.addView(title);
@@ -217,7 +240,7 @@ class WidgetDialogs {
         LinearLayout row = new LinearLayout(activity);
         for (int color : COLORS) {
             View circle = new View(activity);
-            circle.setBackground(circle(color, false));
+            circle.setBackground(circle(color, color == current));
             circle.setOnClickListener(v -> {
                 for (int i = 0; i < row.getChildCount(); i++) {
                     row.getChildAt(i).setBackground(circle(COLORS[i], COLORS[i] == color));

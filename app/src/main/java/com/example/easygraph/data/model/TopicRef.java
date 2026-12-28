@@ -24,6 +24,11 @@ public class TopicRef {
     private String buttonText;      // button
     private String message;         // button: what is published when pressed
 
+    private float x;                // position and size in dp
+    private float y;
+    private float width;            // 0 = not placed yet
+    private float height;
+
     public TopicRef(int deviceId, String topic, Kind kind) {
         this.deviceId = deviceId;
         this.topic = topic;
@@ -44,6 +49,19 @@ public class TopicRef {
     public double getMax() { return max; }
     public String getButtonText() { return buttonText == null ? "" : buttonText; }
     public String getMessage() { return message == null ? "" : message; }
+
+    public float getX() { return x; }
+    public float getY() { return y; }
+    public float getWidth() { return width; }
+    public float getHeight() { return height; }
+    public boolean isPlaced() { return width > 0 && height > 0; }
+
+    public void setBounds(float x, float y, float width, float height) {
+        this.x = x;
+        this.y = y;
+        this.width = width;
+        this.height = height;
+    }
 
     public void setTopic(String topic) { this.topic = topic; }
     public void setBackgroundColor(int color) { this.backgroundColor = color; }
