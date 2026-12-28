@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -107,12 +108,20 @@ public class TopicDashboard {
         card.addView(text(deviceName(ref.getDeviceId()), 13, GREY));
 
         TextView value = text("", 28, TEXT);
-        value.setMaxLines(3);
         card.addView(value);
+        String[] shown = {null}; // last payload drawn, to redraw only when it changes
         cardUpdates.add(() -> {
             String last = monitor.valueOf(ref.getDeviceId(), ref.getTopic());
-            value.setText(last == null ? activity.getString(R.string.waiting_data) : last);
-            value.setTextSize(last == null ? 14 : 28);
+            if (last == null) {
+                value.setText(R.string.waiting_data);
+                value.setTextSize(14);
+            } else if (!last.equals(shown[0])) {
+                String json = JsonFormatter.format(last);
+                value.setMaxLines(json == null ? 3 : Integer.MAX_VALUE);
+                value.setTextSize(json == null ? 28 : 16);
+                value.setText(json == null ? last : json);
+            }
+            shown[0] = last;
         });
 
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
@@ -228,6 +237,7 @@ public class TopicDashboard {
         row.addView(text(isAdded ? "\u2713 " + topic : topic, 16, isAdded ? GREY : TEXT));
         TextView value = text("", 13, GREY);
         value.setSingleLine(true);
+        value.setEllipsize(TextUtils.TruncateAt.END);
         row.addView(value);
         pickerUpdates.add(() -> value.setText(monitor.valueOf(deviceId, topic)));
 

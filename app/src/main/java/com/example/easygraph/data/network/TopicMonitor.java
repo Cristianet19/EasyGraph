@@ -21,7 +21,7 @@ public class TopicMonitor {
 
     private static final int REFRESH_MS = 500;
     private static final int MAX_TOPICS = 300; // per device, in case the broker is very busy
-    private static final int MAX_VALUE_LENGTH = 120;
+    private static final int MAX_VALUE_LENGTH = 20000; // a cut JSON cannot be parsed
 
     private final Context context;
     private final Handler handler = new Handler(Looper.getMainLooper());
