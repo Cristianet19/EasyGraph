@@ -1,18 +1,60 @@
 package com.example.easygraph.data.model;
 
-/** A topic chosen for a dashboard: which device and which topic. */
+/** One widget of a dashboard: which topic of which device, and how it is shown. */
 public class TopicRef {
 
-    private final int deviceId;
-    private final String topic;
+    public enum Kind { BUTTON, LABEL, CHART }
 
-    public TopicRef(int deviceId, String topic) {
+    public enum ChartType { LINE, BAR, GAUGE }
+
+    private static final int WHITE = 0xFFFFFFFF;
+    private static final int DARK = 0xFF202124;
+    private static final int LIGHT_GREY = 0xFFF1F3F4;
+    private static final int KHAKI = 0xFF78866B;
+
+    private int deviceId;
+    private String topic;
+
+    private Kind kind;              // null in widgets saved by the previous version
+    private int backgroundColor;    // button and label
+    private int textColor;          // button and label
+    private ChartType chartType;    // chart
+    private double min;             // chart
+    private double max = 100;       // chart
+    private String buttonText;      // button
+    private String message;         // button: what is published when pressed
+
+    public TopicRef(int deviceId, String topic, Kind kind) {
         this.deviceId = deviceId;
         this.topic = topic;
+        this.kind = kind;
+        boolean button = kind == Kind.BUTTON;
+        this.backgroundColor = button ? KHAKI : LIGHT_GREY;
+        this.textColor = button ? WHITE : DARK;
+        this.chartType = ChartType.LINE;
     }
 
     public int getDeviceId() { return deviceId; }
     public String getTopic() { return topic; }
+    public Kind getKind() { return kind == null ? Kind.LABEL : kind; }
+    public int getBackgroundColor() { return backgroundColor == 0 ? LIGHT_GREY : backgroundColor; }
+    public int getTextColor() { return textColor == 0 ? DARK : textColor; }
+    public ChartType getChartType() { return chartType == null ? ChartType.LINE : chartType; }
+    public double getMin() { return min; }
+    public double getMax() { return max; }
+    public String getButtonText() { return buttonText == null ? "" : buttonText; }
+    public String getMessage() { return message == null ? "" : message; }
+
+    public void setTopic(String topic) { this.topic = topic; }
+    public void setBackgroundColor(int color) { this.backgroundColor = color; }
+    public void setTextColor(int color) { this.textColor = color; }
+    public void setChartType(ChartType chartType) { this.chartType = chartType; }
+    public void setRange(double min, double max) {
+        this.min = min;
+        this.max = max;
+    }
+    public void setButtonText(String buttonText) { this.buttonText = buttonText; }
+    public void setMessage(String message) { this.message = message; }
 
     public boolean matches(int otherDeviceId, String otherTopic) {
         return deviceId == otherDeviceId && topic.equals(otherTopic);

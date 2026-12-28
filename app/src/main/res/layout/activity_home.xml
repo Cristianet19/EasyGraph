@@ -115,8 +115,25 @@
                     android:paddingBottom="88dp"
                     android:paddingEnd="16dp"
                     android:paddingStart="16dp"
-                    android:paddingTop="16dp" />
+                    android:paddingTop="64dp" />
             </ScrollView>
+
+            <!-- Switches between edit mode and view mode; its color is set in code -->
+            <TextView
+                android:id="@+id/btnMode"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minWidth="112dp"
+                android:paddingEnd="16dp"
+                android:paddingStart="16dp"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnAddTopic"

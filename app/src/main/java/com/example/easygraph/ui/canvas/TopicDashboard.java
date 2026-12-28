@@ -4,12 +4,12 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 
@@ -19,24 +19,42 @@ import com.example.easygraph.data.local.DeviceRepository;
 import com.example.easygraph.data.model.NodeConfig;
 import com.example.easygraph.data.model.TopicRef;
 import com.example.easygraph.data.network.TopicMonitor;
+import com.github.mikephil.charting.charts.BarChart;
+import com.github.mikephil.charting.charts.BarLineChartBase;
+import com.github.mikephil.charting.charts.LineChart;
+import com.github.mikephil.charting.components.YAxis;
+import com.github.mikephil.charting.data.BarData;
+import com.github.mikephil.charting.data.BarDataSet;
+import com.github.mikephil.charting.data.BarEntry;
+import com.github.mikephil.charting.data.Entry;
+import com.github.mikephil.charting.data.LineData;
+import com.github.mikephil.charting.data.LineDataSet;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Content of a dashboard tab: one card per topic and the "+" button to add more. */
+/**
+ * Content of a dashboard tab, with two modes:
+ * edit mode shows the buttons to add and remove widgets, view mode only the widgets.
+ */
 public class TopicDashboard {
 
     private static final int TEXT = Color.parseColor("#202124");
     private static final int GREY = Color.parseColor("#5F6368");
+    private static final int EDIT_COLOR = Color.parseColor("#78866B"); // khaki green
+    private static final int VIEW_COLOR = Color.parseColor("#E8710A"); // orange
 
     private final Activity activity;
     private final DashboardRepository dashboards;
     private final DeviceRepository devices;
     private final TopicMonitor monitor;
     private final LinearLayout cards;
-    private final View emptyText;
+    private final TextView emptyText;
+    private final TextView modeButton;
+    private final View addButton;
 
     private String name; // dashboard on screen, null = none
+    private boolean editing;
     private final List<Runnable> cardUpdates = new ArrayList<>();
 
     // topic picker, only while it is open
@@ -53,7 +71,13 @@ public class TopicDashboard {
         monitor = new TopicMonitor(activity);
         cards = activity.findViewById(R.id.listCards);
         emptyText = activity.findViewById(R.id.tvEmpty);
-        activity.findViewById(R.id.btnAddTopic).setOnClickListener(v -> showPicker());
+        addButton = activity.findViewById(R.id.btnAddTopic);
+        addButton.setOnClickListener(v -> showPicker());
+        modeButton = activity.findViewById(R.id.btnMode);
+        modeButton.setOnClickListener(v -> {
+            editing = !editing;
+            show(name);
+        });
     }
 
     /** Connects to the devices. Call again when they change. */
@@ -71,6 +95,10 @@ public class TopicDashboard {
 
     /** Draws the cards of that dashboard. */
     public void show(String dashboardName) {
+        // another dashboard: view mode, except an empty one, which is there to be filled
+        if (dashboardName != null && !dashboardName.equals(name)) {
+            editing = dashboards.loadTopics(dashboardName).isEmpty();
+        }
         name = dashboardName;
         cards.removeAllViews();
         cardUpdates.clear();
@@ -78,51 +106,69 @@ public class TopicDashboard {
             return;
         }
         List<TopicRef> topics = dashboards.loadTopics(name);
-        for (TopicRef ref : topics) {
-            addCard(ref);
+        for (int i = 0; i < topics.size(); i++) {
+            addCard(topics.get(i), i);
         }
+        emptyText.setText(editing ? R.string.empty_dashboard_edit : R.string.empty_dashboard);
         emptyText.setVisibility(topics.isEmpty() ? View.VISIBLE : View.GONE);
+        showMode();
         refresh();
     }
 
-    private void addCard(TopicRef ref) {
+    private void showMode() {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(editing ? EDIT_COLOR : VIEW_COLOR);
+        shape.setCornerRadius(dp(20));
+        modeButton.setBackground(shape);
+        modeButton.setText(editing ? R.string.mode_edit : R.string.mode_view);
+        addButton.setVisibility(editing ? View.VISIBLE : View.GONE);
+    }
+
+    private void addCard(TopicRef ref, int index) {
+        boolean isLabel = ref.getKind() == TopicRef.Kind.LABEL;
+        int background = isLabel ? ref.getBackgroundColor() : Color.WHITE;
+        int titleColor = isLabel ? ref.getTextColor() : TEXT;
+        int detailColor = isLabel ? ref.getTextColor() : GREY;
+
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(4), dp(4), dp(16));
         GradientDrawable shape = new GradientDrawable();
-        shape.setColor(Color.parseColor("#F1F3F4"));
+        shape.setColor(background);
         shape.setCornerRadius(dp(12));
+        shape.setStroke(dp(1), Color.parseColor("#DADCE0"));
         card.setBackground(shape);
 
         LinearLayout header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(text(ref.getTopic(), 16, TEXT), new LinearLayout.LayoutParams(
+        header.setMinimumHeight(dp(44)); // same card height in both modes
+        header.addView(text(ref.getTopic(), 16, titleColor), new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        TextView remove = text("\u00D7", 22, GREY);
-        remove.setGravity(Gravity.CENTER);
-        remove.setContentDescription(activity.getString(R.string.delete));
-        remove.setOnClickListener(v -> removeTopic(ref));
-        header.addView(remove, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        if (editing) {
+            TextView remove = text("\u00D7", 22, detailColor);
+            remove.setGravity(Gravity.CENTER);
+            remove.setContentDescription(activity.getString(R.string.delete));
+            remove.setOnClickListener(v -> removeWidget(index));
+            header.addView(remove, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        }
         card.addView(header);
+        card.addView(text(deviceName(ref.getDeviceId()), 13, detailColor));
 
-        card.addView(text(deviceName(ref.getDeviceId()), 13, GREY));
-
-        TextView value = text("", 28, TEXT);
-        card.addView(value);
-        String[] shown = {null}; // last payload drawn, to redraw only when it changes
-        cardUpdates.add(() -> {
-            String last = monitor.valueOf(ref.getDeviceId(), ref.getTopic());
-            if (last == null) {
-                value.setText(R.string.waiting_data);
-                value.setTextSize(14);
-            } else if (!last.equals(shown[0])) {
-                String json = JsonFormatter.format(last);
-                value.setMaxLines(json == null ? 3 : Integer.MAX_VALUE);
-                value.setTextSize(json == null ? 28 : 16);
-                value.setText(json == null ? last : json);
-            }
-            shown[0] = last;
-        });
+        LinearLayout content = new LinearLayout(activity);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, dp(8), dp(12), 0);
+        card.addView(content);
+        switch (ref.getKind()) {
+            case BUTTON:
+                addButtonContent(content, ref);
+                break;
+            case CHART:
+                addChartContent(content, ref);
+                break;
+            default:
+                addLabelContent(content, ref);
+                break;
+        }
 
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -131,9 +177,113 @@ public class TopicDashboard {
         cards.addView(card, params);
     }
 
-    private void removeTopic(TopicRef ref) {
+    private void addLabelContent(LinearLayout content, TopicRef ref) {
+        TextView value = text("", 28, ref.getTextColor());
+        value.setMaxLines(3);
+        content.addView(value);
+        cardUpdates.add(() -> {
+            String last = monitor.valueOf(ref.getDeviceId(), ref.getTopic());
+            value.setText(last == null ? activity.getString(R.string.waiting_data) : last);
+            value.setTextSize(last == null ? 14 : 28);
+        });
+    }
+
+    private void addButtonContent(LinearLayout content, TopicRef ref) {
+        TextView button = text(ref.getButtonText(), 18, ref.getTextColor());
+        button.setGravity(Gravity.CENTER);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(ref.getBackgroundColor());
+        shape.setCornerRadius(dp(28));
+        shape.setStroke(dp(1), Color.parseColor("#DADCE0"));
+        button.setBackground(shape);
+        button.setOnClickListener(v -> {
+            // in edit mode nothing is sent, to avoid commands by accident
+            int result;
+            if (editing) {
+                result = R.string.only_view_mode;
+            } else if (monitor.publish(ref.getDeviceId(), ref.getTopic(), ref.getMessage())) {
+                result = R.string.sent;
+            } else {
+                result = R.string.not_connected;
+            }
+            Toast.makeText(activity, result, Toast.LENGTH_SHORT).show();
+        });
+        content.addView(button, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(56)));
+    }
+
+    private void addChartContent(LinearLayout content, TopicRef ref) {
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(180));
+
+        if (ref.getChartType() == TopicRef.ChartType.GAUGE) {
+            GaugeView gauge = new GaugeView(activity, ref.getMin(), ref.getMax());
+            content.addView(gauge, size);
+            cardUpdates.add(() -> {
+                List<Double> history = monitor.historyOf(ref.getDeviceId(), ref.getTopic());
+                gauge.setValue(history.isEmpty() ? null : history.get(history.size() - 1));
+            });
+            return;
+        }
+
+        boolean bars = ref.getChartType() == TopicRef.ChartType.BAR;
+        BarLineChartBase<?> chart = bars ? new BarChart(activity) : new LineChart(activity);
+        chart.setNoDataText(activity.getString(R.string.waiting_number));
+        chart.getDescription().setEnabled(false);
+        chart.getLegend().setEnabled(false);
+        chart.getXAxis().setEnabled(false);
+        chart.getAxisRight().setEnabled(false);
+        chart.setTouchEnabled(false); // so that the dashboard can still be scrolled
+        YAxis axis = chart.getAxisLeft();
+        axis.setAxisMinimum((float) ref.getMin());
+        axis.setAxisMaximum((float) ref.getMax());
+        content.addView(chart, size);
+
+        List<Double> drawn = new ArrayList<>();
+        cardUpdates.add(() -> {
+            List<Double> history = monitor.historyOf(ref.getDeviceId(), ref.getTopic());
+            if (history.equals(drawn)) {
+                return; // nothing new
+            }
+            drawn.clear();
+            drawn.addAll(history);
+            if (chart instanceof BarChart) {
+                drawBars((BarChart) chart, history);
+            } else {
+                drawLine((LineChart) chart, history);
+            }
+        });
+    }
+
+    private void drawBars(BarChart chart, List<Double> history) {
+        List<BarEntry> entries = new ArrayList<>();
+        for (Double number : history) {
+            entries.add(new BarEntry(entries.size(), number.floatValue()));
+        }
+        BarDataSet data = new BarDataSet(entries, "");
+        data.setColor(EDIT_COLOR);
+        data.setDrawValues(false);
+        chart.setData(new BarData(data));
+        chart.invalidate();
+    }
+
+    private void drawLine(LineChart chart, List<Double> history) {
+        List<Entry> entries = new ArrayList<>();
+        for (Double number : history) {
+            entries.add(new Entry(entries.size(), number.floatValue()));
+        }
+        LineDataSet data = new LineDataSet(entries, "");
+        data.setColor(EDIT_COLOR);
+        data.setCircleColor(EDIT_COLOR);
+        data.setLineWidth(2f);
+        data.setDrawValues(false);
+        chart.setData(new LineData(data));
+        chart.invalidate();
+    }
+
+    private void removeWidget(int index) {
         List<TopicRef> topics = dashboards.loadTopics(name);
-        topics.removeIf(other -> other.matches(ref.getDeviceId(), ref.getTopic()));
+        topics.remove(index);
         dashboards.saveTopics(name, topics);
         show(name);
     }
@@ -237,18 +387,15 @@ public class TopicDashboard {
         row.addView(text(isAdded ? "\u2713 " + topic : topic, 16, isAdded ? GREY : TEXT));
         TextView value = text("", 13, GREY);
         value.setSingleLine(true);
-        value.setEllipsize(TextUtils.TruncateAt.END);
         row.addView(value);
         pickerUpdates.add(() -> value.setText(monitor.valueOf(deviceId, topic)));
 
-        if (!isAdded) {
-            row.setOnClickListener(v -> {
-                List<TopicRef> topics = dashboards.loadTopics(name);
-                topics.add(new TopicRef(deviceId, topic));
-                dashboards.saveTopics(name, topics);
-                show(name); // also refreshes the picker
-            });
-        }
+        row.setOnClickListener(v -> new WidgetDialogs(activity, deviceId, topic, ref -> {
+            List<TopicRef> topics = dashboards.loadTopics(name);
+            topics.add(ref);
+            dashboards.saveTopics(name, topics);
+            show(name); // also refreshes the picker
+        }).chooseKind());
         pickerList.addView(row);
     }
 
