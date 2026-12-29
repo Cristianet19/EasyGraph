@@ -8,8 +8,10 @@ import com.example.easygraph.data.model.NodeConfig;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 
@@ -32,6 +34,9 @@ public class TopicMonitor {
     // device id + topic -> last numeric values, oldest first
     private final Map<String, List<Double>> history = new ConcurrentHashMap<>();
     private Runnable ticker;
+    // device id -> prefix already subscribed, and topics added outside it
+    private final Map<Integer, String> prefixes = new ConcurrentHashMap<>();
+    private final Set<String> watched = new HashSet<>();
 
     public TopicMonitor(Context context) {
         this.context = context.getApplicationContext();
@@ -54,16 +59,8 @@ public class TopicMonitor {
             client.connect(device);
 
             String prefix = device.getTopicPrefix() == null ? "" : device.getTopicPrefix();
-            client.subscribe(prefix + "#", 0, (topic, payload) -> {
-                if (topics.size() < MAX_TOPICS || topics.containsKey(topic)) {
-                    remember(device.getId(), topic, payload);
-                    String text = new String(payload, StandardCharsets.UTF_8);
-                    if (text.length() > MAX_VALUE_LENGTH) {
-                        text = text.substring(0, MAX_VALUE_LENGTH) + "\u2026";
-                    }
-                    topics.put(topic, text);
-                }
-            });
+            prefixes.put(device.getId(), prefix);
+            listen(device.getId(), prefix + "#");
         }
 
         ticker = new Runnable() {
@@ -74,6 +71,28 @@ public class TopicMonitor {
             }
         };
         handler.post(ticker);
+    }
+
+    /** Also listens to a topic written by hand, if the device prefix does not cover it. */
+    public void watch(int deviceId, String topic) {
+        String prefix = prefixes.get(deviceId);
+        if (prefix != null && !topic.startsWith(prefix) && watched.add(deviceId + " " + topic)) {
+            listen(deviceId, topic);
+        }
+    }
+
+    private void listen(int deviceId, String filter) {
+        Map<String, String> topics = values.get(deviceId);
+        clients.get(deviceId).subscribe(filter, 0, (topic, payload) -> {
+            if (topics.size() < MAX_TOPICS || topics.containsKey(topic)) {
+                remember(deviceId, topic, payload);
+                String text = new String(payload, StandardCharsets.UTF_8);
+                if (text.length() > MAX_VALUE_LENGTH) {
+                    text = text.substring(0, MAX_VALUE_LENGTH) + "\u2026";
+                }
+                topics.put(topic, text);
+            }
+        });
     }
 
     public void stop() {
@@ -87,6 +106,8 @@ public class TopicMonitor {
         clients.clear();
         values.clear();
         history.clear();
+        prefixes.clear();
+        watched.clear();
     }
 
     /** Adds the value to the history, if it is a number. */

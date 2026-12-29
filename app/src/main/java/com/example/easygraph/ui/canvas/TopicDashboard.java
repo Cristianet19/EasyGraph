@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -157,6 +158,7 @@ public class TopicDashboard {
     private void addCard(List<TopicRef> topics, int index) {
         TopicRef ref = topics.get(index);
         String dashboard = name;
+        monitor.watch(ref.getDeviceId(), ref.getTopic());
         boolean isLabel = ref.getKind() == TopicRef.Kind.LABEL;
         int background = isLabel ? ref.getBackgroundColor() : Color.WHITE;
         int titleColor = isLabel ? ref.getTextColor() : TEXT;
@@ -435,6 +437,10 @@ public class TopicDashboard {
             for (String topic : topics) {
                 addPickerRow(device.getId(), topic, added);
             }
+            TextView manual = text(activity.getString(R.string.write_topic), 16, EDIT_COLOR);
+            manual.setPadding(0, dp(10), 0, dp(10));
+            manual.setOnClickListener(v -> askTopic(device));
+            pickerList.addView(manual);
         }
     }
 
@@ -453,13 +459,50 @@ public class TopicDashboard {
         row.addView(value);
         pickerUpdates.add(() -> value.setText(monitor.valueOf(deviceId, topic)));
 
-        row.setOnClickListener(v -> new WidgetDialogs(activity, deviceId, topic, ref -> {
+        row.setOnClickListener(v -> addWidget(deviceId, topic));
+        pickerList.addView(row);
+    }
+
+    private void addWidget(int deviceId, String topic) {
+        new WidgetDialogs(activity, deviceId, topic, ref -> {
             List<TopicRef> topics = dashboards.loadTopics(name);
             topics.add(ref);
             dashboards.saveTopics(name, topics);
             show(name); // also refreshes the picker
-        }).chooseKind());
-        pickerList.addView(row);
+        }).chooseKind();
+    }
+
+    /** Lets the user type a topic that has not published anything yet. */
+    private void askTopic(NodeConfig device) {
+        EditText field = new EditText(activity);
+        field.setSingleLine(true);
+        field.setText(device.getTopicPrefix());
+        field.setSelection(field.getText().length());
+        FrameLayout box = new FrameLayout(activity);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        box.addView(field);
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle(R.string.write_topic)
+                .setView(box)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.add, null) // set below, so it can stay open
+                .create();
+        dialog.show();
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(Color.WHITE);
+        background.setCornerRadius(dp(16));
+        dialog.getWindow().setBackgroundDrawable(background);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String topic = field.getText().toString().trim();
+            if (topic.isEmpty() || topic.endsWith("/")) {
+                field.setError("Required");
+            } else if (topic.contains("#") || topic.contains("+")) {
+                field.setError("No wildcards");
+            } else {
+                dialog.dismiss();
+                addWidget(device.getId(), topic);
+            }
+        });
     }
 
     private List<NodeConfig> mqttDevices() {
