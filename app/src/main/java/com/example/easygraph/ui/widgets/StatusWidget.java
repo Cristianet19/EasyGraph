@@ -70,6 +70,8 @@ public class StatusWidget extends AppCompatTextView implements DashboardWidget {
             if (store.isNode2EnergySaving()) {
                 text += "\nPower saving";
                 color = AMBER; // sleeping is not a failure
+            } else if (store.isNode2ModeKnown()) {
+                text += "\nMode: normal";
             }
         }
 

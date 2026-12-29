@@ -20,8 +20,16 @@ import androidx.core.widget.TextViewCompat;
 import com.example.easygraph.R;
 import com.example.easygraph.data.local.DashboardRepository;
 import com.example.easygraph.data.local.DeviceRepository;
+import com.example.easygraph.data.local.ReadingStore;
+import com.example.easygraph.data.model.ChartCatalog;
 import com.example.easygraph.data.model.NodeConfig;
 import com.example.easygraph.data.parser.ForecastSeries;
+import com.example.easygraph.data.parser.MeteoRoadParser;
+import com.example.easygraph.ui.widgets.DashboardWidget;
+import com.example.easygraph.ui.widgets.ForecastWidget;
+import com.example.easygraph.ui.widgets.MlPredictionWidget;
+import com.example.easygraph.ui.widgets.StatusWidget;
+import com.example.easygraph.ui.widgets.TrafficAlertsWidget;
 import com.example.easygraph.data.parser.PayloadSchema;
 import com.example.easygraph.data.model.TopicRef;
 import com.example.easygraph.data.network.TopicMonitor;
@@ -41,6 +49,7 @@ import com.github.mikephil.charting.formatter.IndexAxisValueFormatter;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Content of a dashboard tab, with two modes:
@@ -300,6 +309,10 @@ public class TopicDashboard {
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT);
         TopicRef.ChartType type = ref.getChartType();
+        if (type == TopicRef.ChartType.VIEW) {
+            addViewContent(content, ref, size);
+            return;
+        }
         if (type == TopicRef.ChartType.FORECAST_TEMP || type == TopicRef.ChartType.FORECAST_RAIN) {
             addForecastContent(content, ref, size);
             return;
@@ -348,6 +361,132 @@ public class TopicDashboard {
     }
 
     /** Max / min lines or rain bars, one point per day of the forecast payload. */
+    /**
+     * The ready-made card of a topic of node 2. Forecast, TinyML, traffic and status reuse the
+     * widgets of the main dashboard (they read the ReadingStore, which TopicMonitor fills);
+     * the JSON of numbers (telemetry, heartbeat) is a table of its fields.
+     */
+    private void addViewContent(LinearLayout content, TopicRef ref,
+                                LinearLayout.LayoutParams size) {
+        int deviceId = ref.getDeviceId();
+        String topic = ref.getTopic();
+        String variable = MeteoRoadParser.variableOf(topic);
+        // topics of the same card: the prefix is what precedes the known name
+        String prefix = variable == null ? "" : topic.substring(0, topic.length() - variable.length());
+        DashboardWidget widget;
+        List<String> topics = new ArrayList<>(); // payloads that feed this card
+        topics.add(topic);
+        if (variable == null) {
+            addMetricsContent(content, ref, size);
+            return;
+        }
+        switch (variable) {
+            case MeteoRoadParser.VAR_FORECAST:
+                widget = new ForecastWidget(activity);
+                break;
+            case MeteoRoadParser.VAR_ML:
+                widget = new MlPredictionWidget(activity);
+                break;
+            case MeteoRoadParser.VAR_ALERTS:
+            case MeteoRoadParser.VAR_SUMMARY:
+                // one card: the incidents and the count by type
+                monitor.watch(deviceId, prefix + MeteoRoadParser.VAR_ALERTS);
+                monitor.watch(deviceId, prefix + MeteoRoadParser.VAR_SUMMARY);
+                topics.add(prefix + MeteoRoadParser.VAR_ALERTS);
+                topics.add(prefix + MeteoRoadParser.VAR_SUMMARY);
+                widget = new TrafficAlertsWidget(activity);
+                break;
+            case MeteoRoadParser.VAR_STATUS:
+            case MeteoRoadParser.VAR_MODE:
+                // one light: online / offline and power mode
+                monitor.watch(deviceId, prefix + MeteoRoadParser.VAR_STATUS);
+                monitor.watch(deviceId, prefix + MeteoRoadParser.VAR_MODE);
+                topics.add(prefix + MeteoRoadParser.VAR_STATUS);
+                topics.add(prefix + MeteoRoadParser.VAR_MODE);
+                widget = new StatusWidget(activity, 2);
+                break;
+            default: // telemetry, heartbeat
+                addMetricsContent(content, ref, size);
+                return;
+        }
+        // the widget, and over it the reason while nothing has arrived (connecting, error,
+        // waiting), like the charts do
+        FrameLayout holder = new FrameLayout(activity);
+        holder.addView((View) widget, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        TextView why = text("", 14, GREY);
+        why.setGravity(Gravity.CENTER);
+        why.setBackgroundColor(Color.WHITE);
+        holder.addView(why, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        content.addView(holder, size);
+        long[] drawnVersion = {-1};
+        cardUpdates.add(() -> {
+            boolean waiting = true;
+            for (String t : topics) {
+                waiting &= monitor.rawOf(deviceId, t) == null;
+            }
+            why.setVisibility(waiting ? View.VISIBLE : View.GONE);
+            if (waiting) {
+                why.setText(monitor.statusOf(deviceId));
+            }
+            // the widgets rebuild their rows: only when data arrived, or a list being scrolled
+            // would jump back to the top twice a second
+            long version = ReadingStore.get().getVersion();
+            if (version != drawnVersion[0]) {
+                drawnVersion[0] = version;
+                widget.refresh();
+            }
+        });
+    }
+
+    /** Table "name  value" of the numeric fields of a JSON topic (telemetry, heartbeat). */
+    private void addMetricsContent(LinearLayout content, TopicRef ref,
+                                   LinearLayout.LayoutParams size) {
+        LinearLayout rows = new LinearLayout(activity); // no scroll: it would fight the drag
+        rows.setOrientation(LinearLayout.VERTICAL);
+        content.addView(rows, size);
+
+        int deviceId = ref.getDeviceId();
+        String topic = ref.getTopic();
+        String[] drawn = {null};
+        cardUpdates.add(() -> {
+            String raw = monitor.rawOf(deviceId, topic);
+            Map<String, Double> fields = raw == null ? null : JsonFields.numericFields(raw);
+            if (fields == null || fields.isEmpty()) {
+                if (drawn[0] == null) { // never drawn: say why, a partial payload keeps the table
+                    rows.removeAllViews();
+                    rows.addView(text(raw == null ? monitor.statusOf(deviceId)
+                            : activity.getString(R.string.chart_incompatible), 14, GREY));
+                }
+                return;
+            }
+            String signature = fields.toString() + monitor.ageMsOf(deviceId, topic) / 60000;
+            if (signature.equals(drawn[0])) {
+                return;
+            }
+            drawn[0] = signature;
+            rows.removeAllViews();
+            for (Map.Entry<String, Double> field : fields.entrySet()) {
+                LinearLayout row = new LinearLayout(activity);
+                row.setPadding(0, dp(4), 0, dp(4));
+                String key = field.getKey();
+                TextView name = text(ChartCatalog.describe(key), 14, GREY);
+                TextView value = text(JsonFields.formatNumber(field.getValue()), 16, TEXT);
+                value.setTypeface(Typeface.DEFAULT_BOLD);
+                value.setGravity(Gravity.END);
+                row.addView(name, new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                row.addView(value);
+                rows.addView(row);
+            }
+            long age = monitor.ageMsOf(deviceId, topic);
+            if (age > STALE_AFTER_MS) {
+                rows.addView(text("(" + (age / 60000) + " min)", 12, GREY));
+            }
+        });
+    }
+
     private void addForecastContent(LinearLayout content, TopicRef ref,
                                     LinearLayout.LayoutParams size) {
         boolean rain = ref.getChartType() == TopicRef.ChartType.FORECAST_RAIN;
@@ -601,7 +740,18 @@ public class TopicDashboard {
     }
 
     private void addWidget(int deviceId, String topic) {
-        new WidgetDialogs(activity, deviceId, topic, schemaOf(deviceId, topic), ref -> {
+        PayloadSchema schema = schemaOf(deviceId, topic);
+        if (ChartCatalog.hasDirectView(schema)) {
+            // a topic whose payload has its own card: no questions, it is drawn right away
+            TopicRef ref = new TopicRef(deviceId, topic, TopicRef.Kind.CHART);
+            ref.setChartType(TopicRef.ChartType.VIEW);
+            List<TopicRef> topics = dashboards.loadTopics(name);
+            topics.add(ref);
+            dashboards.saveTopics(name, topics);
+            show(name);
+            return;
+        }
+        new WidgetDialogs(activity, deviceId, topic, schema, ref -> {
             List<TopicRef> topics = dashboards.loadTopics(name);
             topics.add(ref);
             dashboards.saveTopics(name, topics);
@@ -611,7 +761,14 @@ public class TopicDashboard {
 
     /** What the last payload of the topic carries, to offer only the charts that fit. */
     private PayloadSchema schemaOf(int deviceId, String topic) {
-        return PayloadSchema.detect(monitor.rawOf(deviceId, topic));
+        String raw = monitor.rawOf(deviceId, topic);
+        for (NodeConfig device : devices.loadAll()) {
+            if (device.getId() == deviceId
+                    && device.getParserProfile() == NodeConfig.ParserProfile.METEOROAD_JSON) {
+                return PayloadSchema.detect(topic, raw); // Node 2 (JSON): its topics are known
+            }
+        }
+        return PayloadSchema.detect(raw);
     }
 
     /** Lets the user type a topic that has not published anything yet. */

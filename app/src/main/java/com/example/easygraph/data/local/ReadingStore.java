@@ -4,6 +4,7 @@ import com.example.easygraph.data.model.ForecastDay;
 import com.example.easygraph.data.model.MlPrediction;
 import com.example.easygraph.data.model.SensorReading;
 import com.example.easygraph.data.model.TrafficAlert;
+import com.example.easygraph.data.parser.NodeEvent;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -22,6 +23,7 @@ public class ReadingStore {
 
     private final Map<String, List<SensorReading>> series = new HashMap<>();
     private final List<Runnable> listeners = new ArrayList<>();
+    private long version; // grows with every change: a card redraws only when it changed
 
     private static final long STALE_AFTER_MS = 2 * 60 * 1000L;
     private static final long SAVING_STALE_AFTER_MS = 12 * 60 * 1000L; // deep sleep
@@ -31,6 +33,7 @@ public class ReadingStore {
     private String heartbeat;           // node 1, null = unknown
     private Boolean node2Online;        // null = unknown
     private boolean node2EnergySaving;
+    private boolean node2ModeKnown;     // cmd/modo received at least once
     private final Map<Integer, Long> lastData = new HashMap<>();
 
     private List<ForecastDay> forecast = new ArrayList<>();
@@ -64,7 +67,35 @@ public class ReadingStore {
         notifyListeners();
     }
 
+    /**
+     * Stores what a parser found in one message. timestamp = arrival time of the message, so
+     * a value restored from the cache keeps its real age. Same rules as the main screen.
+     */
+    public void apply(List<NodeEvent> events, long timestamp) {
+        for (NodeEvent event : events) {
+            if (event instanceof NodeEvent.Reading) {
+                add(((NodeEvent.Reading) event).reading);
+            } else if (event instanceof NodeEvent.Status) {
+                setNode2Online(((NodeEvent.Status) event).status.isOnline());
+            } else if (event instanceof NodeEvent.PowerMode) {
+                setNode2EnergySaving(((NodeEvent.PowerMode) event).energySaving);
+            } else if (event instanceof NodeEvent.Ml) {
+                setPrediction(((NodeEvent.Ml) event).prediction, timestamp);
+            } else if (event instanceof NodeEvent.Forecast) {
+                setForecast(((NodeEvent.Forecast) event).days, timestamp);
+            } else if (event instanceof NodeEvent.Alert) {
+                addAlert(((NodeEvent.Alert) event).alert);
+            } else if (event instanceof NodeEvent.Summary) {
+                setTrafficSummary(((NodeEvent.Summary) event).summary.getCountByType());
+            }
+        }
+    }
+
+    /** Changes with every new data: lets a card skip the redraw when nothing arrived. */
+    public long getVersion() { return version; }
+
     private void notifyListeners() {
+        version++;
         for (Runnable listener : new ArrayList<>(listeners)) {
             listener.run();
         }
@@ -89,12 +120,17 @@ public class ReadingStore {
 
     public void setNode2EnergySaving(boolean saving) {
         node2EnergySaving = saving;
+        node2ModeKnown = true;
         notifyListeners();
     }
 
     public void setForecast(List<ForecastDay> days) {
+        setForecast(days, System.currentTimeMillis());
+    }
+
+    public void setForecast(List<ForecastDay> days, long timestamp) {
         forecast = new ArrayList<>(days);
-        forecastTime = System.currentTimeMillis();
+        forecastTime = timestamp;
         notifyListeners();
     }
 
@@ -130,8 +166,12 @@ public class ReadingStore {
     public Map<String, Integer> getTrafficSummary() { return trafficSummary; }
 
     public void setPrediction(MlPrediction value) {
+        setPrediction(value, System.currentTimeMillis());
+    }
+
+    public void setPrediction(MlPrediction value, long timestamp) {
         prediction = value;
-        predictionTime = System.currentTimeMillis();
+        predictionTime = timestamp;
         notifyListeners();
     }
 
@@ -142,6 +182,7 @@ public class ReadingStore {
     public String getHeartbeat() { return heartbeat; }
     public Boolean getNode2Online() { return node2Online; }
     public boolean isNode2EnergySaving() { return node2EnergySaving; }
+    public boolean isNode2ModeKnown() { return node2ModeKnown; }
 
     /** Time of the last data of the node, or 0 if there is none. */
     public long getLastData(int nodeId) {

@@ -7,8 +7,12 @@ public class TopicRef {
 
     public enum Kind { BUTTON, LABEL, CHART }
 
-    /** The last two are drawn from the days of a forecast payload. Keep new ones at the end. */
-    public enum ChartType { LINE, BAR, GAUGE, FORECAST_TEMP, FORECAST_RAIN }
+    /**
+     * FORECAST_* are drawn from the days of a forecast payload. VIEW is the ready-made card of
+     * the topic (forecast table, TinyML card, traffic list, node status, table of fields).
+     * Keep new ones at the end: Gson saves them by name.
+     */
+    public enum ChartType { LINE, BAR, GAUGE, FORECAST_TEMP, FORECAST_RAIN, VIEW }
 
     private static final int WHITE = 0xFFFFFFFF;
     private static final int DARK = 0xFF202124;

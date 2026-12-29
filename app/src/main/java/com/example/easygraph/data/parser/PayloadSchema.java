@@ -19,12 +19,19 @@ import java.util.Map;
  *   METRICS      {"up":420,"heap":167428,"rssi":-76,"cic":0}      flat or nested numbers
  *   PROBABILITY  {"clase":"lluvia_proxima","prob":0.42}           a label and a probability
  *   FORECAST     {"days":[{"d":"2026-12-29","tx":17.3,"tn":8.1,"pop":0}, ...]}
+ *   STATUS       esp32/estado    online | offline          (known topic of node 2)
+ *   MODE         cmd/modo        normal | ahorro           (known topic of node 2)
+ *   TRAFFIC      trafico/alertas and trafico/resumen       (known topics of node 2)
  *   TEXT         online, or JSON without numbers, or a broken / partial JSON
  *   UNKNOWN      nothing received yet (a topic written by hand)
+ *
+ * detect(topic, raw) knows the topics of node 2 even before they publish (so the card can say
+ * "waiting" instead of offering nothing); detect(raw) only looks at the payload.
  */
 public final class PayloadSchema {
 
-    public enum Kind { UNKNOWN, NUMBER, METRICS, PROBABILITY, FORECAST, TEXT }
+    public enum Kind { UNKNOWN, NUMBER, METRICS, PROBABILITY, FORECAST, TEXT,
+            STATUS, MODE, TRAFFIC }
 
     private static final String[] PROBABILITY_KEYS = {"prob", "probabilidad", "probability"};
 
@@ -46,6 +53,41 @@ public final class PayloadSchema {
 
     private static PayloadSchema of(Kind kind) {
         return new PayloadSchema(kind, new ArrayList<>(), null, new LinkedHashMap<>());
+    }
+
+    /**
+     * Same as detect(raw), but the topics of node 2 (MeteoRoadParser) are recognised by their
+     * name, so their view exists before the first message. Use it only for a device with the
+     * JSON profile: the other devices must keep detect(raw).
+     */
+    public static PayloadSchema detect(String topic, String raw) {
+        String variable = MeteoRoadParser.variableOf(topic);
+        if (variable == null) {
+            return detect(raw);
+        }
+        PayloadSchema byContent = detect(raw);
+        switch (variable) {
+            case MeteoRoadParser.VAR_STATUS:
+                return of(Kind.STATUS);
+            case MeteoRoadParser.VAR_MODE:
+                return of(Kind.MODE);
+            case MeteoRoadParser.VAR_ALERTS:
+            case MeteoRoadParser.VAR_SUMMARY:
+                return of(Kind.TRAFFIC);
+            case MeteoRoadParser.VAR_FORECAST:
+                return of(Kind.FORECAST);
+            case MeteoRoadParser.VAR_ML:
+                if (byContent.kind == Kind.PROBABILITY) {
+                    return byContent;
+                }
+                // nothing (valid) received yet: the model publishes "clase" and "prob"
+                List<String> fields = new ArrayList<>();
+                fields.add("prob");
+                return new PayloadSchema(Kind.PROBABILITY, fields, "prob", new LinkedHashMap<>());
+            default: // telemetry, heartbeat: a JSON of numbers
+                // a partial JSON keeps the table: the last good values stay on screen
+                return byContent.kind == Kind.METRICS ? byContent : of(Kind.METRICS);
+        }
     }
 
     /** raw = full last payload of the topic (TopicMonitor.rawOf), or null. */

@@ -8,7 +8,10 @@ import android.util.Log;
 
 import com.example.easygraph.R;
 import com.example.easygraph.data.model.NodeConfig;
+import com.example.easygraph.data.local.ReadingStore;
 import com.example.easygraph.data.parser.JsonFields;
+import com.example.easygraph.data.parser.MeteoRoadParser;
+import com.example.easygraph.data.parser.NodeEvent;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
@@ -75,6 +78,11 @@ public class TopicMonitor {
     // before the connection exists is still subscribed once it does
     private final Map<Integer, Set<String>> wanted = new ConcurrentHashMap<>();
     private final Set<Integer> dirty = ConcurrentHashMap.newKeySet(); // devices to save
+    // devices with the "Node 2 (JSON)" profile -> parser that fills the ReadingStore
+    private final Map<Integer, MeteoRoadParser> parsers = new ConcurrentHashMap<>();
+    // The ReadingStore (read by the Forecast, TinyML, Traffic and Status widgets) knows MeteoRoad
+    // as node 2, like the main screen does.
+    private static final int METEOROAD_NODE = 2;
 
     public TopicMonitor(Context context) {
         this.context = context.getApplicationContext();
@@ -97,6 +105,10 @@ public class TopicMonitor {
                     ? "(anonymous)" : device.getUsername()));
             values.put(id, new ConcurrentSkipListMap<>());
             raws.put(id, new ConcurrentHashMap<>());
+            String prefix = device.getTopicPrefix() == null ? "" : device.getTopicPrefix();
+            if (device.getParserProfile() == NodeConfig.ParserProfile.METEOROAD_JSON) {
+                parsers.put(id, new MeteoRoadParser(METEOROAD_NODE, prefix));
+            }
             loadCache(id); // last known values, until the first message arrives
 
             // unique suffix: an old connection still closing must not clash with this one
@@ -105,7 +117,6 @@ public class TopicMonitor {
             clients.put(id, client);
             client.connect(device);
 
-            String prefix = device.getTopicPrefix() == null ? "" : device.getTopicPrefix();
             prefixes.put(id, prefix);
             listen(id, prefix + "#");
         }
@@ -173,6 +184,7 @@ public class TopicMonitor {
         seen.clear();
         history.clear();
         prefixes.clear();
+        parsers.clear();
         watched.clear();
         dirty.clear();
     }
@@ -234,6 +246,33 @@ public class TopicMonitor {
         if (topics != null && topics.contains(topic)) {
             dirty.add(deviceId);
         }
+        feedStore(deviceId, topic, payload, timestamp);
+    }
+
+    /**
+     * Node 2 (JSON profile): the same parser as the main screen turns the message into typed
+     * events and the ReadingStore keeps them, so the existing widgets (forecast, TinyML,
+     * traffic, status) can draw them. The store is main-thread only: this hops to it.
+     */
+    private void feedStore(int deviceId, String topic, byte[] payload, long timestamp) {
+        MeteoRoadParser parser = parsers.get(deviceId);
+        if (parser == null) {
+            return;
+        }
+        handler.post(() -> {
+            if (parsers.get(deviceId) != parser) {
+                return; // stop() ran meanwhile
+            }
+            try {
+                List<NodeEvent> events = parser.parse(topic, payload);
+                Log.d(TAG, "dev=" + deviceId + " topic=" + topic + " parser events=" + events.size());
+                if (!events.isEmpty()) {
+                    ReadingStore.get().apply(events, timestamp);
+                }
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Parser failed on " + topic, e);
+            }
+        });
     }
 
     private void addHistory(int deviceId, String key, double number) {

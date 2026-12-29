@@ -38,13 +38,43 @@ public class MeteoRoadParser implements MessageParser {
 
     public static final String PREFIX = "meteoroad/";
 
-    public static final String TOPIC_TELEMETRY = PREFIX + "esp32/telemetria";
-    public static final String TOPIC_STATUS = PREFIX + "esp32/estado";
-    public static final String TOPIC_FORECAST = PREFIX + "esp32/pronostico";
-    public static final String TOPIC_ML = PREFIX + "esp32/ml/prediccion";
-    public static final String TOPIC_ALERTS = PREFIX + "trafico/alertas";
-    public static final String TOPIC_SUMMARY = PREFIX + "trafico/resumen";
-    public static final String TOPIC_CMD_MODE = PREFIX + "cmd/modo";
+    // Name of every topic relative to the device prefix. Dashboard views and this parser
+    // share them, so a topic is renamed in one place only.
+    public static final String VAR_TELEMETRY = "esp32/telemetria";
+    public static final String VAR_STATUS = "esp32/estado";
+    public static final String VAR_HEARTBEAT = "esp32/heartbeat";
+    public static final String VAR_FORECAST = "esp32/pronostico";
+    public static final String VAR_ML = "esp32/ml/prediccion";
+    public static final String VAR_ALERTS = "trafico/alertas";
+    public static final String VAR_SUMMARY = "trafico/resumen";
+    public static final String VAR_MODE = "cmd/modo";
+
+    private static final String[] KNOWN = {VAR_TELEMETRY, VAR_STATUS, VAR_HEARTBEAT,
+            VAR_FORECAST, VAR_ML, VAR_ALERTS, VAR_SUMMARY, VAR_MODE};
+
+    public static final String TOPIC_TELEMETRY = PREFIX + VAR_TELEMETRY;
+    public static final String TOPIC_STATUS = PREFIX + VAR_STATUS;
+    public static final String TOPIC_FORECAST = PREFIX + VAR_FORECAST;
+    public static final String TOPIC_ML = PREFIX + VAR_ML;
+    public static final String TOPIC_ALERTS = PREFIX + VAR_ALERTS;
+    public static final String TOPIC_SUMMARY = PREFIX + VAR_SUMMARY;
+    public static final String TOPIC_CMD_MODE = PREFIX + VAR_MODE;
+
+    /**
+     * Which known topic this is, whatever the prefix of the device ("meteoroad/esp32/estado"
+     * -> VAR_STATUS), or null for any other topic.
+     */
+    public static String variableOf(String topic) {
+        if (topic == null) {
+            return null;
+        }
+        for (String variable : KNOWN) {
+            if (topic.equals(variable) || topic.endsWith("/" + variable)) {
+                return variable;
+            }
+        }
+        return null;
+    }
 
     private final int nodeId;
     private final String topicPrefix;
@@ -67,26 +97,26 @@ public class MeteoRoadParser implements MessageParser {
 
         try {
             switch (variable) {
-                case "esp32/telemetria":
+                case VAR_TELEMETRY:
                     parseTelemetry(events, text, now);
                     break;
-                case "esp32/estado":
+                case VAR_STATUS:
                     events.add(new NodeEvent.Status(
                             new DeviceStatus(text.equalsIgnoreCase("online"), now)));
                     break;
-                case "esp32/pronostico":
+                case VAR_FORECAST:
                     parseForecast(events, text);
                     break;
-                case "esp32/ml/prediccion":
+                case VAR_ML:
                     parseMl(events, text);
                     break;
-                case "trafico/alertas":
+                case VAR_ALERTS:
                     parseAlert(events, text);
                     break;
-                case "trafico/resumen":
+                case VAR_SUMMARY:
                     parseSummary(events, text);
                     break;
-                case "cmd/modo":
+                case VAR_MODE:
                     events.add(new NodeEvent.PowerMode(text.equalsIgnoreCase("ahorro")));
                     break;
                 default:

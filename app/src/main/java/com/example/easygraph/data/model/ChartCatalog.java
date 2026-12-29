@@ -40,19 +40,33 @@ public final class ChartCatalog {
                 options.add(option(TopicRef.ChartType.GAUGE, false));
                 break;
             case METRICS:
-                options.add(option(TopicRef.ChartType.LINE, true));
-                options.add(option(TopicRef.ChartType.BAR, true));
-                options.add(option(TopicRef.ChartType.GAUGE, true));
+                options.add(view("Table: all fields"));
+                if (!schema.fields.isEmpty()) { // fields are known after the first message
+                    options.add(option(TopicRef.ChartType.LINE, true));
+                    options.add(option(TopicRef.ChartType.BAR, true));
+                    options.add(option(TopicRef.ChartType.GAUGE, true));
+                }
                 break;
             case PROBABILITY:
+                options.add(view("TinyML card"));
                 options.add(new Option("Gauge (probability)", TopicRef.ChartType.GAUGE, true, true));
                 options.add(new Option("Line (history)", TopicRef.ChartType.LINE, true, true));
                 break;
             case FORECAST:
+                options.add(view("Forecast table"));
                 options.add(optionOf(TopicRef.ChartType.FORECAST_TEMP));
                 options.add(optionOf(TopicRef.ChartType.FORECAST_RAIN));
                 break;
-            default: // TEXT: online / offline, broken JSON, JSON without numbers
+            case STATUS:
+                options.add(view("Node status"));
+                break;
+            case MODE:
+                options.add(view("Power mode"));
+                break;
+            case TRAFFIC:
+                options.add(view("Traffic incidents"));
+                break;
+            default: // TEXT: broken JSON, JSON without numbers, text of another topic
                 break;
         }
         return options;
@@ -65,8 +79,40 @@ public final class ChartCatalog {
                 return new Option("Forecast: max / min", type, false, false);
             case FORECAST_RAIN:
                 return new Option("Forecast: rain probability", type, false, false);
+            case VIEW:
+                return view("View");
             default:
                 return option(type, false);
+        }
+    }
+
+    /** The ready-made card of the topic: no field, no range. */
+    private static Option view(String label) {
+        return new Option(label, TopicRef.ChartType.VIEW, false, false);
+    }
+
+    /**
+     * True when the topic has a ready-made card and nothing else makes sense for it, so the
+     * widget is created directly. The mode is left out: cmd/modo is also a command, and the
+     * user may want a button on it, so it keeps the question "button, label or chart".
+     */
+    public static boolean hasDirectView(PayloadSchema schema) {
+        List<Option> options = optionsFor(schema);
+        return schema.kind != PayloadSchema.Kind.MODE
+                && !options.isEmpty() && options.get(0).type == TopicRef.ChartType.VIEW;
+    }
+
+    /** Name and unit of a field of node 2 for the table; unknown fields keep their own name. */
+    public static String describe(String field) {
+        switch (field) {
+            case "t":    return "Temperature (\u00B0C)";
+            case "h":    return "Humidity (%)";
+            case "p":    return "Pressure (hPa)";
+            case "up":   return "Uptime (s)";
+            case "heap": return "Free heap (bytes)";
+            case "rssi": return "WiFi signal (dBm)";
+            case "prob": return "Probability";
+            default:     return field;
         }
     }
 
@@ -95,11 +141,11 @@ public final class ChartCatalog {
     /** Range that fits the current value: 0.42 -> 0..1, 76 -> 0..100, -76 -> -200..0. */
     public static double[] defaultRange(PayloadSchema schema, String field) {
         Double value = schema.sample.get(field == null ? "" : field);
+        if (field != null && field.equals(schema.probabilityField)) {
+            return new double[]{0, value != null && value > 1 ? 100 : 1};
+        }
         if (value == null) {
             return new double[]{0, 100};
-        }
-        if (field != null && field.equals(schema.probabilityField)) {
-            return new double[]{0, value <= 1 ? 1 : 100};
         }
         if (value >= 0 && value <= 1) {
             return new double[]{0, 1};
