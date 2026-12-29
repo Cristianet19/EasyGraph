@@ -355,10 +355,17 @@ public class TopicMonitor {
 
     /** Sends a message to a topic. Returns false if the device is not connected. */
     public boolean publish(int deviceId, String topic, String message) {
+        return publish(deviceId, topic, message, false);
+    }
+
+    /** retain = the broker keeps it: a node in deep sleep reads it when it wakes up. */
+    public boolean publish(int deviceId, String topic, String message, boolean retain) {
         if (!isConnected(deviceId)) {
             return false;
         }
-        clients.get(deviceId).publish(topic, message);
+        Log.d(TAG, "dev=" + deviceId + " publish topic=" + topic + " message=" + message
+                + " retain=" + retain);
+        clients.get(deviceId).publish(topic, message, retain);
         return true;
     }
 

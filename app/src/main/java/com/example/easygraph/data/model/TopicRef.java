@@ -31,6 +31,7 @@ public class TopicRef {
     private double max = 100;       // chart
     private String buttonText;      // button
     private String message;         // button: what is published when pressed
+    private boolean retain;         // button: the broker keeps the message (a sleeping node reads it)
 
     private float x;                // position and size in dp
     private float y;
@@ -70,6 +71,7 @@ public class TopicRef {
     public double getMax() { return max; }
     public String getButtonText() { return buttonText == null ? "" : buttonText; }
     public String getMessage() { return message == null ? "" : message; }
+    public boolean isRetain() { return retain; }
 
     public float getX() { return x; }
     public float getY() { return y; }
@@ -95,6 +97,7 @@ public class TopicRef {
     }
     public void setButtonText(String buttonText) { this.buttonText = buttonText; }
     public void setMessage(String message) { this.message = message; }
+    public void setRetain(boolean retain) { this.retain = retain; }
 
     public boolean matches(int otherDeviceId, String otherTopic) {
         return deviceId == otherDeviceId

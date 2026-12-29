@@ -19,8 +19,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** Incidents colored by severity, summary by category and filter by type. */
+/**
+ * Incidents colored by severity, summary by category and filter by type. The Source says which
+ * topic of node 2 the card shows, so three cards do not repeat each other:
+ * ALERTS = the alerts received (trafico/alertas, they add up), LIST = the current list
+ * (trafico/lista, it replaces itself), SUMMARY = only the counts by type (trafico/resumen).
+ */
 public class TrafficAlertsWidget extends LinearLayout implements DashboardWidget {
+
+    public enum Source { ALERTS, LIST, SUMMARY }
 
     private static final String ALL = "All types";
 
@@ -28,9 +35,16 @@ public class TrafficAlertsWidget extends LinearLayout implements DashboardWidget
     private final Spinner filter;
     private final LinearLayout list;
     private final List<String> options = new ArrayList<>();
+    private final Source source;
+    private List<TrafficAlert> current = new ArrayList<>(); // what the list shows now
 
     public TrafficAlertsWidget(Context context) {
+        this(context, Source.ALERTS);
+    }
+
+    public TrafficAlertsWidget(Context context, Source source) {
         super(context);
+        this.source = source;
         setOrientation(VERTICAL);
         setBackgroundColor(Color.WHITE);
         setPadding(12, 12, 12, 12);
@@ -58,6 +72,11 @@ public class TrafficAlertsWidget extends LinearLayout implements DashboardWidget
         list.setOrientation(VERTICAL);
         scroll.addView(list);
         addView(scroll);
+        if (source == Source.SUMMARY) { // compact: the counts only
+            filter.setVisibility(GONE);
+            scroll.setVisibility(GONE);
+            summary.setTextSize(18);
+        }
         refresh();
     }
 
@@ -70,10 +89,16 @@ public class TrafficAlertsWidget extends LinearLayout implements DashboardWidget
 
     @Override
     public void refresh() {
-        Map<String, Integer> counts = ReadingStore.get().getTrafficSummary();
-        StringBuilder sb = new StringBuilder("Traffic");
+        ReadingStore store = ReadingStore.get();
+        current = source == Source.LIST ? store.getIncidentList() : store.getAlerts();
+        Map<String, Integer> counts = source == Source.LIST
+                ? countByType(current) : store.getTrafficSummary();
+        StringBuilder sb = new StringBuilder(source == Source.LIST ? "Incidents" : "Traffic");
         for (Map.Entry<String, Integer> entry : counts.entrySet()) {
             sb.append(" · ").append(entry.getKey()).append(' ').append(entry.getValue());
+        }
+        if (source == Source.SUMMARY && counts.isEmpty()) {
+            sb.append(": no data yet");
         }
         summary.setText(sb.toString());
         updateOptions(counts);
@@ -91,7 +116,7 @@ public class TrafficAlertsWidget extends LinearLayout implements DashboardWidget
                 types.add(type);
             }
         }
-        for (TrafficAlert alert : ReadingStore.get().getAlerts()) {
+        for (TrafficAlert alert : current) {
             if (!types.contains(alert.getType())) {
                 types.add(alert.getType());
             }
@@ -116,7 +141,7 @@ public class TrafficAlertsWidget extends LinearLayout implements DashboardWidget
         String type = selected == null ? ALL : selected.toString();
         list.removeAllViews();
 
-        for (TrafficAlert alert : ReadingStore.get().getAlerts()) {
+        for (TrafficAlert alert : current) {
             if (!type.equals(ALL) && !type.equals(alert.getType())) {
                 continue;
             }
@@ -134,6 +159,15 @@ public class TrafficAlertsWidget extends LinearLayout implements DashboardWidget
         if (list.getChildCount() == 0) {
             list.addView(text("No incidents received", Color.DKGRAY));
         }
+    }
+
+    private static Map<String, Integer> countByType(List<TrafficAlert> alerts) {
+        Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+        for (TrafficAlert alert : alerts) {
+            Integer n = counts.get(alert.getType());
+            counts.put(alert.getType(), n == null ? 1 : n + 1);
+        }
+        return counts;
     }
 
     private TextView text(String value, int color) {

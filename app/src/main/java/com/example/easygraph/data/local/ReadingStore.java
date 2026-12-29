@@ -42,6 +42,7 @@ public class ReadingStore {
     private static final int MAX_ALERTS = 30;
     private final List<TrafficAlert> alerts = new ArrayList<>(); // newest first
     private Map<String, Integer> trafficSummary = new LinkedHashMap<>();
+    private final List<TrafficAlert> incidentList = new ArrayList<>(); // trafico/lista
 
     private MlPrediction prediction;    // null = never received
     private long predictionTime;
@@ -86,7 +87,7 @@ public class ReadingStore {
             } else if (event instanceof NodeEvent.Alert) {
                 addAlert(((NodeEvent.Alert) event).alert);
             } else if (event instanceof NodeEvent.AlertList) {
-                setAlerts(((NodeEvent.AlertList) event).alerts);
+                setIncidentList(((NodeEvent.AlertList) event).alerts);
             } else if (event instanceof NodeEvent.Summary) {
                 setTrafficSummary(((NodeEvent.Summary) event).summary.getCountByType());
             }
@@ -159,16 +160,18 @@ public class ReadingStore {
         notifyListeners();
     }
 
-    /** A complete list (trafico/lista) replaces the incidents; empty means none. */
-    public void setAlerts(List<TrafficAlert> list) {
-        alerts.clear();
+    /** A complete list (trafico/lista) replaces the previous one; empty means none. */
+    public void setIncidentList(List<TrafficAlert> list) {
+        incidentList.clear();
         for (TrafficAlert alert : list) {
-            if (alerts.size() < MAX_ALERTS) {
-                alerts.add(alert);
+            if (incidentList.size() < MAX_ALERTS) {
+                incidentList.add(alert);
             }
         }
         notifyListeners();
     }
+
+    public List<TrafficAlert> getIncidentList() { return new ArrayList<>(incidentList); }
 
     public void setTrafficSummary(Map<String, Integer> counts) {
         trafficSummary = new LinkedHashMap<>(counts);

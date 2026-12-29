@@ -294,7 +294,8 @@ public class TopicDashboard {
             int result;
             if (editing) {
                 result = R.string.only_view_mode;
-            } else if (monitor.publish(ref.getDeviceId(), ref.getTopic(), ref.getMessage())) {
+            } else if (monitor.publish(ref.getDeviceId(), ref.getTopic(), ref.getMessage(),
+                    ref.isRetain())) {
                 result = R.string.sent;
             } else {
                 result = R.string.not_connected;
@@ -388,15 +389,13 @@ public class TopicDashboard {
                 widget = new MlPredictionWidget(activity);
                 break;
             case MeteoRoadParser.VAR_ALERTS:
-            case MeteoRoadParser.VAR_SUMMARY:
+                widget = new TrafficAlertsWidget(activity, TrafficAlertsWidget.Source.ALERTS);
+                break;
             case MeteoRoadParser.VAR_LIST:
-                // one card: the incidents and the count by type
-                for (String traffic : new String[]{MeteoRoadParser.VAR_ALERTS,
-                        MeteoRoadParser.VAR_SUMMARY, MeteoRoadParser.VAR_LIST}) {
-                    monitor.watch(deviceId, prefix + traffic);
-                    topics.add(prefix + traffic);
-                }
-                widget = new TrafficAlertsWidget(activity);
+                widget = new TrafficAlertsWidget(activity, TrafficAlertsWidget.Source.LIST);
+                break;
+            case MeteoRoadParser.VAR_SUMMARY:
+                widget = new TrafficAlertsWidget(activity, TrafficAlertsWidget.Source.SUMMARY);
                 break;
             case MeteoRoadParser.VAR_STATUS:
             case MeteoRoadParser.VAR_MODE:

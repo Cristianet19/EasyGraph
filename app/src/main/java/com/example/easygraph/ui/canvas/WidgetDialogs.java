@@ -8,6 +8,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -23,6 +24,7 @@ import com.example.easygraph.R;
 import com.example.easygraph.data.model.ChartCatalog;
 import com.example.easygraph.data.model.TopicRef;
 import com.example.easygraph.data.parser.JsonFields;
+import com.example.easygraph.data.parser.MeteoRoadParser;
 import com.example.easygraph.data.parser.PayloadSchema;
 
 import java.util.ArrayList;
@@ -126,6 +128,7 @@ class WidgetDialogs {
         List<EditText> fields = new ArrayList<>();
         Spinner chartType = new Spinner(activity);
         Spinner fieldSpinner = new Spinner(activity);
+        CheckBox retain = new CheckBox(activity);
         List<ChartCatalog.Option> options = new ArrayList<>(ChartCatalog.optionsFor(schema));
         List<String> fieldChoices = new ArrayList<>(ChartCatalog.fieldChoices(schema));
         int title;
@@ -222,6 +225,11 @@ class WidgetDialogs {
                 fields.add(field(form, R.string.button_message,
                         editing != null ? ref.getMessage() : "1", false));
                 fields.add(field(form, R.string.button_topic, JsonFields.baseTopic(topic), false));
+                // the mode is read by a node that sleeps: the broker must keep it for it
+                retain.setText(R.string.button_retain);
+                retain.setChecked(editing != null ? ref.isRetain()
+                        : MeteoRoadParser.VAR_MODE.equals(MeteoRoadParser.variableOf(topic)));
+                form.addView(retain);
             }
 
             addColors(form, R.string.background_color, ref.getBackgroundColor(), color -> {
@@ -283,6 +291,7 @@ class WidgetDialogs {
                 }
                 ref.setButtonText(fields.get(0).getText().toString().trim());
                 ref.setMessage(fields.get(1).getText().toString().trim());
+                ref.setRetain(retain.isChecked());
                 ref.setTopic(target);
             }
             onAdd.accept(ref);

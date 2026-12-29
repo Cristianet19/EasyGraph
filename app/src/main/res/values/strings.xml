@@ -63,6 +63,7 @@
     <string name="text_color">Text color</string>
     <string name="add">Add</string>
     <string name="sent">Sent</string>
+    <string name="button_retain">Retained: the broker keeps it (for a node that sleeps)</string>
     <string name="not_connected">Not connected</string>
     <string name="only_view_mode">Buttons work in view mode</string>
     <string name="waiting_number">Waiting for numeric data\u2026</string>

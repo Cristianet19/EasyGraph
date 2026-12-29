@@ -247,12 +247,8 @@ public class MeteoRoadParser implements MessageParser {
                     Double.isNaN(distance) ? ""
                             : String.format(Locale.US, "%.1f km away", distance)));
         }
+        // no Summary here: trafico/resumen has its own counts and must not be overwritten
         events.add(new NodeEvent.AlertList(alerts));
-        Map<String, Integer> counts = new LinkedHashMap<>();
-        if (!alerts.isEmpty()) {
-            counts.put("incident", alerts.size());
-        }
-        events.add(new NodeEvent.Summary(new TrafficSummary(counts)));
     }
 
     private void parseSummary(List<NodeEvent> events, String text) throws JSONException {
