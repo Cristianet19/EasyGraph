@@ -44,6 +44,11 @@
     <string name="connecting">Connecting\u2026</string>
     <string name="waiting_topics">Connected. Waiting for messages\u2026</string>
     <string name="waiting_data">Waiting for data\u2026</string>
+    <string name="chart_field">Field</string>
+    <string name="no_chart_for_topic">No chart fits the data of this topic</string>
+    <string name="chart_incompatible">This data does not fit the chart</string>
+    <string name="status_error">Connection failed: %1$s</string>
+    <string name="status_not_mqtt">This device is not connected through WiFi MQTT</string>
     <string name="kind_button">Button</string>
     <string name="kind_label">Label</string>
     <string name="kind_chart">Chart</string>

@@ -21,11 +21,15 @@ import com.example.easygraph.R;
 import com.example.easygraph.data.local.DashboardRepository;
 import com.example.easygraph.data.local.DeviceRepository;
 import com.example.easygraph.data.model.NodeConfig;
+import com.example.easygraph.data.parser.ForecastSeries;
+import com.example.easygraph.data.parser.PayloadSchema;
 import com.example.easygraph.data.model.TopicRef;
 import com.example.easygraph.data.network.TopicMonitor;
+import com.example.easygraph.data.parser.JsonFields;
 import com.github.mikephil.charting.charts.BarChart;
 import com.github.mikephil.charting.charts.BarLineChartBase;
 import com.github.mikephil.charting.charts.LineChart;
+import com.github.mikephil.charting.components.XAxis;
 import com.github.mikephil.charting.components.YAxis;
 import com.github.mikephil.charting.data.BarData;
 import com.github.mikephil.charting.data.BarDataSet;
@@ -33,6 +37,7 @@ import com.github.mikephil.charting.data.BarEntry;
 import com.github.mikephil.charting.data.Entry;
 import com.github.mikephil.charting.data.LineData;
 import com.github.mikephil.charting.data.LineDataSet;
+import com.github.mikephil.charting.formatter.IndexAxisValueFormatter;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -47,6 +52,7 @@ public class TopicDashboard {
     private static final int GREY = Color.parseColor("#5F6368");
     private static final int EDIT_COLOR = Color.parseColor("#78866B"); // khaki green
     private static final int VIEW_COLOR = Color.parseColor("#E8710A"); // orange
+    private static final long STALE_AFTER_MS = 90_000; // older values show their age
 
     private final Activity activity;
     private final DashboardRepository dashboards;
@@ -88,7 +94,10 @@ public class TopicDashboard {
     public void start() {
         List<NodeConfig> withPasswords = new ArrayList<>();
         for (NodeConfig device : devices.loadAll()) {
-            withPasswords.add(devices.find(device.getId()));
+            NodeConfig complete = devices.find(device.getId());
+            if (complete != null) { // null if the device was deleted meanwhile
+                withPasswords.add(complete);
+            }
         }
         monitor.start(withPasswords, this::refresh);
     }
@@ -178,7 +187,8 @@ public class TopicDashboard {
         LinearLayout header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setMinimumHeight(dp(44)); // same card height in both modes
-        TextView title = text(ref.getTopic(), 16, titleColor);
+        TextView title = text(ref.getField() == null ? ref.getTopic()
+                : ref.getTopic() + " \u00B7 " + ref.getField(), 16, titleColor);
         title.setSingleLine(true); // a narrow card must not lose its content to the title
         title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         header.addView(title, new LinearLayout.LayoutParams(
@@ -235,10 +245,31 @@ public class TopicDashboard {
                 value, 10, 72, 1, TypedValue.COMPLEX_UNIT_SP);
         content.addView(value, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
-        cardUpdates.add(() -> {
-            String last = monitor.valueOf(ref.getDeviceId(), ref.getTopic());
-            value.setText(last == null ? activity.getString(R.string.waiting_data) : last);
-        });
+        cardUpdates.add(() -> value.setText(labelText(ref)));
+    }
+
+    /**
+     * What a label shows: the last value (JSON topics in readable lines), the age of the
+     * value when it is old, or why there is nothing yet (connecting, error, waiting).
+     */
+    private String labelText(TopicRef ref) {
+        int deviceId = ref.getDeviceId();
+        String topic = ref.getTopic();
+        String shown = monitor.valueOf(deviceId, topic);
+        if (shown == null) {
+            return monitor.statusOf(deviceId);
+        }
+        if (!JsonFields.isFieldKey(topic)) {
+            String pretty = JsonFormatter.format(monitor.rawOf(deviceId, topic));
+            if (pretty != null && !pretty.isEmpty()) {
+                shown = pretty; // the whole JSON of the topic, one "key: value" per line
+            }
+        }
+        long age = monitor.ageMsOf(deviceId, topic);
+        if (age > STALE_AFTER_MS) {
+            shown += "\n(" + (age / 60000) + " min)";
+        }
+        return shown;
     }
 
     private void addButtonContent(LinearLayout content, TopicRef ref) {
@@ -268,20 +299,26 @@ public class TopicDashboard {
     private void addChartContent(LinearLayout content, TopicRef ref) {
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT);
+        TopicRef.ChartType type = ref.getChartType();
+        if (type == TopicRef.ChartType.FORECAST_TEMP || type == TopicRef.ChartType.FORECAST_RAIN) {
+            addForecastContent(content, ref, size);
+            return;
+        }
 
-        if (ref.getChartType() == TopicRef.ChartType.GAUGE) {
+        String key = ref.dataKey(); // the topic, or "topic::field" of a JSON payload
+        if (type == TopicRef.ChartType.GAUGE) {
             GaugeView gauge = new GaugeView(activity, ref.getMin(), ref.getMax());
             content.addView(gauge, size);
             cardUpdates.add(() -> {
-                List<Double> history = monitor.historyOf(ref.getDeviceId(), ref.getTopic());
+                List<Double> history = monitor.historyOf(ref.getDeviceId(), key);
                 gauge.setValue(history.isEmpty() ? null : history.get(history.size() - 1));
             });
             return;
         }
 
-        boolean bars = ref.getChartType() == TopicRef.ChartType.BAR;
+        boolean bars = type == TopicRef.ChartType.BAR;
         BarLineChartBase<?> chart = bars ? new BarChart(activity) : new LineChart(activity);
-        chart.setNoDataText(activity.getString(R.string.waiting_number));
+        chart.setNoDataText(noDataText(ref));
         chart.getDescription().setEnabled(false);
         chart.getLegend().setEnabled(false);
         chart.getXAxis().setEnabled(false);
@@ -293,8 +330,10 @@ public class TopicDashboard {
         content.addView(chart, size);
 
         List<Double> drawn = new ArrayList<>();
+        String[] shownText = {null};
         cardUpdates.add(() -> {
-            List<Double> history = monitor.historyOf(ref.getDeviceId(), ref.getTopic());
+            updateNoDataText(chart, ref, shownText);
+            List<Double> history = monitor.historyOf(ref.getDeviceId(), key);
             if (history.equals(drawn)) {
                 return; // nothing new
             }
@@ -306,6 +345,103 @@ public class TopicDashboard {
                 drawLine((LineChart) chart, history);
             }
         });
+    }
+
+    /** Max / min lines or rain bars, one point per day of the forecast payload. */
+    private void addForecastContent(LinearLayout content, TopicRef ref,
+                                    LinearLayout.LayoutParams size) {
+        boolean rain = ref.getChartType() == TopicRef.ChartType.FORECAST_RAIN;
+        BarLineChartBase<?> chart = rain ? new BarChart(activity) : new LineChart(activity);
+        chart.setNoDataText(noDataText(ref));
+        chart.getDescription().setEnabled(false);
+        chart.getLegend().setEnabled(!rain);
+        chart.getAxisRight().setEnabled(false);
+        chart.setTouchEnabled(false);
+        XAxis x = chart.getXAxis();
+        x.setEnabled(true);
+        x.setPosition(XAxis.XAxisPosition.BOTTOM);
+        x.setGranularity(1f);
+        x.setDrawGridLines(false);
+        if (rain) {
+            chart.getAxisLeft().setAxisMinimum(0f);
+            chart.getAxisLeft().setAxisMaximum(100f);
+        }
+        content.addView(chart, size);
+
+        String[] shownRaw = {null};
+        String[] shownText = {null};
+        cardUpdates.add(() -> {
+            updateNoDataText(chart, ref, shownText);
+            String raw = monitor.rawOf(ref.getDeviceId(), ref.getTopic());
+            if (raw == null || raw.equals(shownRaw[0])) {
+                return;
+            }
+            ForecastSeries series = ForecastSeries.parse(raw);
+            if (series == null) {
+                return; // partial payload: the last drawing stays
+            }
+            shownRaw[0] = raw;
+            x.setValueFormatter(new IndexAxisValueFormatter(series.labels));
+            if (rain) {
+                drawForecastRain((BarChart) chart, series);
+            } else {
+                drawForecastTemp((LineChart) chart, series);
+            }
+        });
+    }
+
+    /** Why a chart is empty: connecting, error, waiting, or data that does not fit it. */
+    private String noDataText(TopicRef ref) {
+        int deviceId = ref.getDeviceId();
+        if (monitor.valueOf(deviceId, JsonFields.baseTopic(ref.getTopic())) == null) {
+            return monitor.statusOf(deviceId);
+        }
+        return activity.getString(R.string.chart_incompatible);
+    }
+
+    private void updateNoDataText(BarLineChartBase<?> chart, TopicRef ref, String[] shown) {
+        String text = noDataText(ref);
+        if (!text.equals(shown[0])) {
+            shown[0] = text;
+            chart.setNoDataText(text);
+            chart.invalidate();
+        }
+    }
+
+    private void drawForecastTemp(LineChart chart, ForecastSeries series) {
+        LineDataSet max = daySet(series.max, "Max", Color.parseColor("#D93025"));
+        LineDataSet min = daySet(series.min, "Min", Color.parseColor("#1A73E8"));
+        chart.setData(new LineData(max, min));
+        chart.invalidate();
+    }
+
+    private LineDataSet daySet(List<Double> values, String label, int color) {
+        List<Entry> entries = new ArrayList<>();
+        for (int i = 0; i < values.size(); i++) {
+            if (!Double.isNaN(values.get(i))) {
+                entries.add(new Entry(i, values.get(i).floatValue()));
+            }
+        }
+        LineDataSet set = new LineDataSet(entries, label);
+        set.setColor(color);
+        set.setCircleColor(color);
+        set.setLineWidth(2f);
+        set.setDrawValues(false);
+        return set;
+    }
+
+    private void drawForecastRain(BarChart chart, ForecastSeries series) {
+        List<BarEntry> entries = new ArrayList<>();
+        for (int i = 0; i < series.rain.size(); i++) {
+            if (!Double.isNaN(series.rain.get(i))) {
+                entries.add(new BarEntry(i, series.rain.get(i).floatValue()));
+            }
+        }
+        BarDataSet data = new BarDataSet(entries, "");
+        data.setColor(Color.parseColor("#1A73E8"));
+        data.setDrawValues(false);
+        chart.setData(new BarData(data));
+        chart.invalidate();
     }
 
     private void drawBars(BarChart chart, List<Double> history) {
@@ -340,7 +476,8 @@ public class TopicDashboard {
         // a fresh copy: cancelling leaves the widget on screen untouched
         List<TopicRef> topics = dashboards.loadTopics(dashboard);
         TopicRef current = topics.get(index);
-        new WidgetDialogs(activity, current.getDeviceId(), current.getTopic(), ref -> {
+        new WidgetDialogs(activity, current.getDeviceId(), current.getTopic(),
+                schemaOf(current.getDeviceId(), current.getTopic()), ref -> {
             dashboards.saveTopics(dashboard, topics);
             show(name);
         }).edit(current);
@@ -464,12 +601,17 @@ public class TopicDashboard {
     }
 
     private void addWidget(int deviceId, String topic) {
-        new WidgetDialogs(activity, deviceId, topic, ref -> {
+        new WidgetDialogs(activity, deviceId, topic, schemaOf(deviceId, topic), ref -> {
             List<TopicRef> topics = dashboards.loadTopics(name);
             topics.add(ref);
             dashboards.saveTopics(name, topics);
             show(name); // also refreshes the picker
         }).chooseKind();
+    }
+
+    /** What the last payload of the topic carries, to offer only the charts that fit. */
+    private PayloadSchema schemaOf(int deviceId, String topic) {
+        return PayloadSchema.detect(monitor.rawOf(deviceId, topic));
     }
 
     /** Lets the user type a topic that has not published anything yet. */

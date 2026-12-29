@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
@@ -14,11 +15,15 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 
 import com.example.easygraph.R;
+import com.example.easygraph.data.model.ChartCatalog;
 import com.example.easygraph.data.model.TopicRef;
+import com.example.easygraph.data.parser.JsonFields;
+import com.example.easygraph.data.parser.PayloadSchema;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,13 +41,16 @@ class WidgetDialogs {
     private final Activity activity;
     private final int deviceId;
     private final String topic;
+    private final PayloadSchema schema;     // what the topic carries: filters the charts
     private final Consumer<TopicRef> onAdd; // receives the new or edited widget
     private TopicRef editing;               // null while creating a widget
 
-    WidgetDialogs(Activity activity, int deviceId, String topic, Consumer<TopicRef> onAdd) {
+    WidgetDialogs(Activity activity, int deviceId, String topic, PayloadSchema schema,
+                  Consumer<TopicRef> onAdd) {
         this.activity = activity;
         this.deviceId = deviceId;
         this.topic = topic;
+        this.schema = schema;
         this.onAdd = onAdd;
     }
 
@@ -61,9 +69,10 @@ class WidgetDialogs {
         ImageView chart = new ImageView(activity);
         chart.setImageResource(R.drawable.ic_logo); // the logo is a small chart
 
-        addTile(row, dialog, button, R.string.kind_button, TopicRef.Kind.BUTTON);
-        addTile(row, dialog, label, R.string.kind_label, TopicRef.Kind.LABEL);
-        addTile(row, dialog, chart, R.string.kind_chart, TopicRef.Kind.CHART);
+        boolean chartFits = !ChartCatalog.optionsFor(schema).isEmpty();
+        addTile(row, dialog, button, R.string.kind_button, TopicRef.Kind.BUTTON, true);
+        addTile(row, dialog, label, R.string.kind_label, TopicRef.Kind.LABEL, true);
+        addTile(row, dialog, chart, R.string.kind_chart, TopicRef.Kind.CHART, chartFits);
         show(dialog);
     }
 
@@ -77,7 +86,7 @@ class WidgetDialogs {
     }
 
     private void addTile(LinearLayout row, AlertDialog dialog, View preview,
-                         int caption, TopicRef.Kind kind) {
+                         int caption, TopicRef.Kind kind, boolean enabled) {
         LinearLayout tile = new LinearLayout(activity);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -86,7 +95,12 @@ class WidgetDialogs {
         TextView text = text(activity.getString(caption));
         text.setGravity(Gravity.CENTER);
         tile.addView(text);
+        tile.setAlpha(enabled ? 1f : 0.4f); // a chart that cannot read the topic is greyed out
         tile.setOnClickListener(v -> {
+            if (!enabled) {
+                Toast.makeText(activity, R.string.no_chart_for_topic, Toast.LENGTH_SHORT).show();
+                return;
+            }
             dialog.dismiss();
             configure(kind);
         });
@@ -111,20 +125,87 @@ class WidgetDialogs {
 
         List<EditText> fields = new ArrayList<>();
         Spinner chartType = new Spinner(activity);
+        Spinner fieldSpinner = new Spinner(activity);
+        List<ChartCatalog.Option> options = new ArrayList<>(ChartCatalog.optionsFor(schema));
+        List<String> fieldChoices = new ArrayList<>(ChartCatalog.fieldChoices(schema));
         int title;
 
         if (kind == TopicRef.Kind.CHART) {
             title = R.string.kind_chart;
+
+            // only the charts that can read this topic; an old widget keeps its own type
+            if (editing != null && !hasType(options, ref.getChartType())) {
+                options.add(0, ChartCatalog.optionOf(ref.getChartType()));
+            }
+            String savedField = ref.getField() != null
+                    ? ref.getField() : JsonFields.fieldOf(ref.getTopic());
+            if (savedField != null && !fieldChoices.contains(savedField)) {
+                fieldChoices.add(0, savedField);
+            }
+            String[] labels = new String[options.size()];
+            for (int i = 0; i < labels.length; i++) {
+                labels[i] = options.get(i).label;
+            }
             form.addView(text(activity.getString(R.string.chart_type)));
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(activity,
-                    android.R.layout.simple_spinner_item,
-                    new String[]{"Line", "Bars", "Gauge"});
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            chartType.setAdapter(adapter);
-            chartType.setSelection(ref.getChartType().ordinal());
+            chartType.setAdapter(spinnerAdapter(labels));
+            chartType.setSelection(editing != null ? indexOfType(options, ref.getChartType()) : 0);
             form.addView(chartType);
-            fields.add(field(form, R.string.range_min, plain(ref.getMin()), true));
-            fields.add(field(form, R.string.range_max, plain(ref.getMax()), true));
+
+            // the numeric field of the JSON, only for the charts that read one
+            LinearLayout fieldBox = new LinearLayout(activity);
+            fieldBox.setOrientation(LinearLayout.VERTICAL);
+            fieldBox.addView(text(activity.getString(R.string.chart_field)));
+            fieldSpinner.setAdapter(spinnerAdapter(fieldChoices.toArray(new String[0])));
+            fieldSpinner.setSelection(Math.max(0, fieldChoices.indexOf(savedField)));
+            fieldBox.addView(fieldSpinner);
+            form.addView(fieldBox);
+
+            // the range, only for the charts that need it
+            LinearLayout rangeBox = new LinearLayout(activity);
+            rangeBox.setOrientation(LinearLayout.VERTICAL);
+            form.addView(rangeBox);
+            double[] range = editing != null
+                    ? new double[]{ref.getMin(), ref.getMax()}
+                    : ChartCatalog.defaultRange(schema, fieldChoices.isEmpty() ? null
+                                                        : fieldChoices.get(fieldSpinner.getSelectedItemPosition()));
+            fields.add(field(rangeBox, R.string.range_min, plain(range[0]), true));
+            fields.add(field(rangeBox, R.string.range_max, plain(range[1]), true));
+
+            Runnable showParts = () -> {
+                ChartCatalog.Option option = options.get(chartType.getSelectedItemPosition());
+                fieldBox.setVisibility(option.needsField && fieldChoices.size() > 1
+                        ? View.VISIBLE : View.GONE);
+                rangeBox.setVisibility(option.usesRange ? View.VISIBLE : View.GONE);
+            };
+            showParts.run();
+
+            // a new field gets a range that fits its value (rssi -76 -> -200..0)
+            fieldSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                private int last = fieldSpinner.getSelectedItemPosition();
+
+                @Override
+                public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    if (position == last) {
+                        return; // the first call, or the same field
+                    }
+                    last = position;
+                    double[] fit = ChartCatalog.defaultRange(schema, fieldChoices.get(position));
+                    fields.get(0).setText(plain(fit[0]));
+                    fields.get(1).setText(plain(fit[1]));
+                }
+
+                @Override
+                public void onNothingSelected(AdapterView<?> parent) { }
+            });
+            chartType.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override
+                public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    showParts.run();
+                }
+
+                @Override
+                public void onNothingSelected(AdapterView<?> parent) { }
+            });
         } else {
             title = kind == TopicRef.Kind.BUTTON ? R.string.kind_button : R.string.kind_label;
             TextView preview = sample(kind == TopicRef.Kind.BUTTON ? "ON" : "23.5",
@@ -140,7 +221,7 @@ class WidgetDialogs {
                 fields.add(buttonText);
                 fields.add(field(form, R.string.button_message,
                         editing != null ? ref.getMessage() : "1", false));
-                fields.add(field(form, R.string.button_topic, topic, false));
+                fields.add(field(form, R.string.button_topic, JsonFields.baseTopic(topic), false));
             }
 
             addColors(form, R.string.background_color, ref.getBackgroundColor(), color -> {
@@ -169,18 +250,25 @@ class WidgetDialogs {
 
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             if (kind == TopicRef.Kind.CHART) {
-                Double min = number(fields.get(0));
-                Double max = number(fields.get(1));
-                if (min == null || max == null) {
-                    return;
+                ChartCatalog.Option option = options.get(chartType.getSelectedItemPosition());
+                if (option.usesRange) {
+                    Double min = number(fields.get(0));
+                    Double max = number(fields.get(1));
+                    if (min == null || max == null) {
+                        return;
+                    }
+                    if (max <= min) {
+                        fields.get(1).setError(activity.getString(R.string.range_error));
+                        return;
+                    }
+                    ref.setRange(min, max);
                 }
-                if (max <= min) {
-                    fields.get(1).setError(activity.getString(R.string.range_error));
-                    return;
-                }
-                ref.setRange(min, max);
-                ref.setChartType(
-                        TopicRef.ChartType.values()[chartType.getSelectedItemPosition()]);
+                String chosen = option.needsField && !fieldChoices.isEmpty()
+                        ? fieldChoices.get(fieldSpinner.getSelectedItemPosition()) : null;
+                // the topic stays clean, the field goes apart ("topic" + "up")
+                ref.setTopic(JsonFields.baseTopic(ref.getTopic()));
+                ref.setField(chosen);
+                ref.setChartType(option.type);
             } else if (kind == TopicRef.Kind.BUTTON) {
                 for (EditText field : fields) {
                     if (field.getText().toString().trim().isEmpty()) {
@@ -200,6 +288,26 @@ class WidgetDialogs {
             onAdd.accept(ref);
             dialog.dismiss();
         });
+    }
+
+    private ArrayAdapter<String> spinnerAdapter(String[] items) {
+        ArrayAdapter<String> adapter =
+                new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item, items);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        return adapter;
+    }
+
+    private static boolean hasType(List<ChartCatalog.Option> options, TopicRef.ChartType type) {
+        return indexOfType(options, type) >= 0;
+    }
+
+    private static int indexOfType(List<ChartCatalog.Option> options, TopicRef.ChartType type) {
+        for (int i = 0; i < options.size(); i++) {
+            if (options.get(i).type == type) {
+                return i;
+            }
+        }
+        return 0;
     }
 
     private EditText field(LinearLayout form, int caption, String value, boolean numeric) {

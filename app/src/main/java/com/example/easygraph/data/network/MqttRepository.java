@@ -56,7 +56,7 @@ public class MqttRepository {
 
 
     //Se podria hacer asi?
-   public MqttRepository(Context context) {
+    public MqttRepository(Context context) {
         this(context, null);
     }
 
@@ -65,14 +65,14 @@ public class MqttRepository {
      * Two repositories must never share a client ID: if both connect to the
      * same broker, the broker would kick one of them out.
      */
-   public MqttRepository(Context context, String clientIdSuffix) {
+    public MqttRepository(Context context, String clientIdSuffix) {
         String base = getOrCreateClientId(context.getApplicationContext());
         this.clientId = (clientIdSuffix == null || clientIdSuffix.isEmpty())
                 ? base
                 : base + "-" + clientIdSuffix;
-   }
+    }
 
-   public LiveData<ConnectionState> getConnectionState() { return connectionState; }
+    public LiveData<ConnectionState> getConnectionState() { return connectionState; }
     public LiveData<String> getLastError() { return lastError; }
 
     /** Connects to the broker described by the given node config. */
@@ -89,7 +89,8 @@ public class MqttRepository {
                 .serverPort(config.getPort())
                 .automaticReconnectWithDefaultConfig() // exponential backoff
                 .addConnectedListener(ctx -> {
-                    Log.d(TAG, "Connected to " + config.getHost());
+                    Log.d(TAG, "Connected to " + config.getHost() + ":" + config.getPort()
+                            + " as " + clientId + ", subscriptions to send: " + subscriptions.size());
                     connectionState.postValue(ConnectionState.CONNECTED);
                     resubscribeAll();
                 })
@@ -152,16 +153,22 @@ public class MqttRepository {
         client.subscribeWith()
                 .topicFilter(topicFilter)
                 .qos(subscription.qos)
-                .callback(publish -> subscription.listener.onMessage(
-                        publish.getTopic().toString(),
-                        publish.getPayloadAsBytes()))
+                .callback(publish -> {
+                    String topic = publish.getTopic().toString();
+                    try {
+                        subscription.listener.onMessage(topic, publish.getPayloadAsBytes());
+                    } catch (RuntimeException e) {
+                        // an error in a listener must not be lost inside the MQTT thread
+                        Log.e(TAG, "Listener failed for topic " + topic, e);
+                    }
+                })
                 .send()
                 .whenComplete((ack, error) -> {
                     if (error != null) {
                         Log.e(TAG, "Subscribe failed: " + topicFilter, error);
                         lastError.postValue("Subscribe failed: " + error.getMessage());
                     } else {
-                        Log.d(TAG, "Subscribed to " + topicFilter);
+                        Log.d(TAG, "Subscribed to '" + topicFilter + "' qos=" + subscription.qos);
                     }
                 });
     }
@@ -244,7 +251,8 @@ public class MqttRepository {
                 test.connectWith()
                         .simpleAuth()
                         .username(user)
-                        .password(config.getPassword().getBytes(StandardCharsets.UTF_8))
+                        .password((config.getPassword() == null ? "" : config.getPassword())
+                                .getBytes(StandardCharsets.UTF_8))
                         .applySimpleAuth()
                         .send()
                         .whenComplete(done);

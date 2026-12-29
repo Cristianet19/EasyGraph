@@ -1,11 +1,14 @@
 package com.example.easygraph.data.model;
 
+import com.example.easygraph.data.parser.JsonFields;
+
 /** One widget of a dashboard: which topic of which device, and how it is shown. */
 public class TopicRef {
 
     public enum Kind { BUTTON, LABEL, CHART }
 
-    public enum ChartType { LINE, BAR, GAUGE }
+    /** The last two are drawn from the days of a forecast payload. Keep new ones at the end. */
+    public enum ChartType { LINE, BAR, GAUGE, FORECAST_TEMP, FORECAST_RAIN }
 
     private static final int WHITE = 0xFFFFFFFF;
     private static final int DARK = 0xFF202124;
@@ -19,6 +22,7 @@ public class TopicRef {
     private int backgroundColor;    // button and label
     private int textColor;          // button and label
     private ChartType chartType;    // chart
+    private String field;           // chart of a JSON topic: the numeric field it reads, or null
     private double min;             // chart
     private double max = 100;       // chart
     private String buttonText;      // button
@@ -44,6 +48,19 @@ public class TopicRef {
     public Kind getKind() { return kind == null ? Kind.LABEL : kind; }
     public int getBackgroundColor() { return backgroundColor == 0 ? LIGHT_GREY : backgroundColor; }
     public int getTextColor() { return textColor == 0 ? DARK : textColor; }
+    /** Numeric JSON field the chart reads, or null (plain number, or a whole-payload chart). */
+    public String getField() { return field == null || field.isEmpty() ? null : field; }
+
+    /**
+     * Key of the data this widget reads in the TopicMonitor: the topic, or "topic::field".
+     * Widgets saved by the first JSON fix already have "::" inside the topic: kept as is.
+     */
+    public String dataKey() {
+        String f = getField();
+        return f == null || topic.contains(JsonFields.SEPARATOR)
+                ? topic : JsonFields.fieldKey(topic, f);
+    }
+
     public ChartType getChartType() { return chartType == null ? ChartType.LINE : chartType; }
     public double getMin() { return min; }
     public double getMax() { return max; }
@@ -64,6 +81,7 @@ public class TopicRef {
     }
 
     public void setTopic(String topic) { this.topic = topic; }
+    public void setField(String field) { this.field = field; }
     public void setBackgroundColor(int color) { this.backgroundColor = color; }
     public void setTextColor(int color) { this.textColor = color; }
     public void setChartType(ChartType chartType) { this.chartType = chartType; }
@@ -75,6 +93,7 @@ public class TopicRef {
     public void setMessage(String message) { this.message = message; }
 
     public boolean matches(int otherDeviceId, String otherTopic) {
-        return deviceId == otherDeviceId && topic.equals(otherTopic);
+        return deviceId == otherDeviceId
+                && JsonFields.baseTopic(topic).equals(JsonFields.baseTopic(otherTopic));
     }
 }
