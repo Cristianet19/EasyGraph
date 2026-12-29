@@ -21,7 +21,7 @@ import java.util.Map;
  *   FORECAST     {"days":[{"d":"2026-12-29","tx":17.3,"tn":8.1,"pop":0}, ...]}
  *   STATUS       esp32/estado    online | offline          (known topic of node 2)
  *   MODE         cmd/modo        normal | ahorro           (known topic of node 2)
- *   TRAFFIC      trafico/alertas and trafico/resumen       (known topics of node 2)
+ *   TRAFFIC      trafico/alertas, resumen and lista        (known topics of node 2)
  *   TEXT         online, or JSON without numbers, or a broken / partial JSON
  *   UNKNOWN      nothing received yet (a topic written by hand)
  *
@@ -73,6 +73,7 @@ public final class PayloadSchema {
                 return of(Kind.MODE);
             case MeteoRoadParser.VAR_ALERTS:
             case MeteoRoadParser.VAR_SUMMARY:
+            case MeteoRoadParser.VAR_LIST:
                 return of(Kind.TRAFFIC);
             case MeteoRoadParser.VAR_FORECAST:
                 return of(Kind.FORECAST);

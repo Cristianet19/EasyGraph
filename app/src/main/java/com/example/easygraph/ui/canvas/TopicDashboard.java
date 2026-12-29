@@ -389,11 +389,13 @@ public class TopicDashboard {
                 break;
             case MeteoRoadParser.VAR_ALERTS:
             case MeteoRoadParser.VAR_SUMMARY:
+            case MeteoRoadParser.VAR_LIST:
                 // one card: the incidents and the count by type
-                monitor.watch(deviceId, prefix + MeteoRoadParser.VAR_ALERTS);
-                monitor.watch(deviceId, prefix + MeteoRoadParser.VAR_SUMMARY);
-                topics.add(prefix + MeteoRoadParser.VAR_ALERTS);
-                topics.add(prefix + MeteoRoadParser.VAR_SUMMARY);
+                for (String traffic : new String[]{MeteoRoadParser.VAR_ALERTS,
+                        MeteoRoadParser.VAR_SUMMARY, MeteoRoadParser.VAR_LIST}) {
+                    monitor.watch(deviceId, prefix + traffic);
+                    topics.add(prefix + traffic);
+                }
                 widget = new TrafficAlertsWidget(activity);
                 break;
             case MeteoRoadParser.VAR_STATUS:

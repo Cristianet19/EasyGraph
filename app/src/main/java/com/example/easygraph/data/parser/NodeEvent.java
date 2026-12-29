@@ -70,6 +70,12 @@ public abstract class NodeEvent {
         public Alert(TrafficAlert alert) { this.alert = alert; }
     }
 
+    /** The complete current list of incidents (trafico/lista): replaces the previous one. */
+    public static final class AlertList extends NodeEvent {
+        public final List<TrafficAlert> alerts;
+        public AlertList(List<TrafficAlert> alerts) { this.alerts = alerts; }
+    }
+
     public static final class Summary extends NodeEvent {
         public final TrafficSummary summary;
         public Summary(TrafficSummary summary) { this.summary = summary; }

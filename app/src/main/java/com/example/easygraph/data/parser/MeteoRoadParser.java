@@ -13,6 +13,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -47,10 +48,11 @@ public class MeteoRoadParser implements MessageParser {
     public static final String VAR_ML = "esp32/ml/prediccion";
     public static final String VAR_ALERTS = "trafico/alertas";
     public static final String VAR_SUMMARY = "trafico/resumen";
+    public static final String VAR_LIST = "trafico/lista";
     public static final String VAR_MODE = "cmd/modo";
 
     private static final String[] KNOWN = {VAR_TELEMETRY, VAR_STATUS, VAR_HEARTBEAT,
-            VAR_FORECAST, VAR_ML, VAR_ALERTS, VAR_SUMMARY, VAR_MODE};
+            VAR_FORECAST, VAR_ML, VAR_ALERTS, VAR_SUMMARY, VAR_LIST, VAR_MODE};
 
     public static final String TOPIC_TELEMETRY = PREFIX + VAR_TELEMETRY;
     public static final String TOPIC_STATUS = PREFIX + VAR_STATUS;
@@ -91,7 +93,13 @@ public class MeteoRoadParser implements MessageParser {
             return events;
         }
 
-        String variable = topic.substring(topicPrefix.length());
+        // The name comes from the end of the topic, not from cutting the saved prefix: with an
+        // empty prefix ("#"), or one without the final "/", cutting leaves a name that matches
+        // nothing and every message was dropped without a trace.
+        String variable = variableOf(topic);
+        if (variable == null) {
+            return events;
+        }
         String text = new String(payload, StandardCharsets.UTF_8).trim();
         long now = System.currentTimeMillis();
 
@@ -115,6 +123,9 @@ public class MeteoRoadParser implements MessageParser {
                     break;
                 case VAR_SUMMARY:
                     parseSummary(events, text);
+                    break;
+                case VAR_LIST:
+                    parseList(events, text);
                     break;
                 case VAR_MODE:
                     events.add(new NodeEvent.PowerMode(text.equalsIgnoreCase("ahorro")));
@@ -204,6 +215,44 @@ public class MeteoRoadParser implements MessageParser {
                 j.optString("tipo", ""),
                 j.optString("via", ""),
                 j.optString("texto", ""))));
+    }
+
+    /**
+     * trafico/lista: [{"id":31482347,"nivel":1,"km":418.32,"dist_km":11.4,"lat":40.06,"lon":0.04}]
+     * It is the whole current list, so it replaces the previous one. The payload has no type,
+     * road or text: "km" is shown as the road and the distance as the description
+     * (assumed meaning, confirm with the firmware). nivel 0 or less is not an incident.
+     */
+    private void parseList(List<NodeEvent> events, String text) throws JSONException {
+        JSONArray array;
+        if (text.startsWith("[")) {
+            array = new JSONArray(text);
+        } else {
+            array = new JSONObject(text).optJSONArray("lista");
+        }
+        if (array == null) {
+            return;
+        }
+        List<TrafficAlert> alerts = new ArrayList<>();
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject o = array.optJSONObject(i);
+            int level = o == null ? 0 : o.optInt("nivel", 0);
+            if (level <= 0) {
+                continue;
+            }
+            double km = o.optDouble("km", Double.NaN);
+            double distance = o.optDouble("dist_km", Double.NaN);
+            alerts.add(new TrafficAlert(level, "incident",
+                    Double.isNaN(km) ? "" : String.format(Locale.US, "km %.1f", km),
+                    Double.isNaN(distance) ? ""
+                            : String.format(Locale.US, "%.1f km away", distance)));
+        }
+        events.add(new NodeEvent.AlertList(alerts));
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        if (!alerts.isEmpty()) {
+            counts.put("incident", alerts.size());
+        }
+        events.add(new NodeEvent.Summary(new TrafficSummary(counts)));
     }
 
     private void parseSummary(List<NodeEvent> events, String text) throws JSONException {

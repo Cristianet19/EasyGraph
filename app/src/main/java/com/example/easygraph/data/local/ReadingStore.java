@@ -85,6 +85,8 @@ public class ReadingStore {
                 setForecast(((NodeEvent.Forecast) event).days, timestamp);
             } else if (event instanceof NodeEvent.Alert) {
                 addAlert(((NodeEvent.Alert) event).alert);
+            } else if (event instanceof NodeEvent.AlertList) {
+                setAlerts(((NodeEvent.AlertList) event).alerts);
             } else if (event instanceof NodeEvent.Summary) {
                 setTrafficSummary(((NodeEvent.Summary) event).summary.getCountByType());
             }
@@ -152,6 +154,17 @@ public class ReadingStore {
             alerts.add(0, alert);
             if (alerts.size() > MAX_ALERTS) {
                 alerts.remove(alerts.size() - 1);
+            }
+        }
+        notifyListeners();
+    }
+
+    /** A complete list (trafico/lista) replaces the incidents; empty means none. */
+    public void setAlerts(List<TrafficAlert> list) {
+        alerts.clear();
+        for (TrafficAlert alert : list) {
+            if (alerts.size() < MAX_ALERTS) {
+                alerts.add(alert);
             }
         }
         notifyListeners();
